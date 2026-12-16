@@ -13,7 +13,7 @@ import os
 import struct
 from pathlib import Path
 
-from .dbc import DBCError, DBCFile, RawDBC
+from .dbc import DBCError, RawDBC
 from .mpq import ClientData
 
 
@@ -21,10 +21,10 @@ MOUNT_TABLES = {
     "CreatureDisplayInfo.dbc": 16,
     "CreatureModelData.dbc": 28,
 }
-SPELL_TABLES = (
-    "Spell.dbc",
-    "SpellIcon.dbc",
-)
+SPELL_TABLES = {
+    "Spell.dbc": 234,
+    "SpellIcon.dbc": 2,
+}
 
 
 def _validate_wdbc(data: bytes, name: str, expected_fields: int | None = None) -> dict:
@@ -34,8 +34,8 @@ def _validate_wdbc(data: bytes, name: str, expected_fields: int | None = None) -
     magic, records, fields, record_size, string_size = struct.unpack_from("<4sIIII", data)
     if magic != b"WDBC":
         raise DBCError(f"{name}: expected WDBC, found {magic!r}")
-    if not fields or not record_size or record_size % fields:
-        raise DBCError(f"{name}: invalid field count / record size ({fields}, {record_size})")
+    if not fields or record_size != fields * 4:
+        raise DBCError(f"{name}: expected {fields * 4} bytes per WotLK record, found {record_size}")
     expected_size = 20 + records * record_size + string_size
     if expected_size != len(data):
         raise DBCError(
@@ -85,7 +85,7 @@ def extract_client_tables(
     if not only_spells:
         expected.update(MOUNT_TABLES)
     if include_spells or only_spells:
-        expected.update({name: None for name in SPELL_TABLES})
+        expected.update(SPELL_TABLES)
     if not expected:
         raise DBCError("no DBC tables selected")
 
