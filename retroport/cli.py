@@ -633,7 +633,7 @@ def register_spell_command(
             console.print(f"[red]{exc}[/]")
         raise typer.Exit(code=2)
     if json_out:
-        _emit_json("register-spell", True, result)
+        print(json.dumps({"ok": True, "command": "register-spell", "error": None, "result": result}, indent=2))
         raise typer.Exit(code=0)
     console.print(f"[green]Spell {result['spell_id']}[/] cloned from {result['template_spell_id']}")
     console.print(f"  SpellIcon {result['icon_id']}: {result['icon']}")
