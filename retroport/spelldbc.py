@@ -98,11 +98,11 @@ def register_spell(
     spell_layout.set_text(spells, row, "Name_lang", name.strip())
     if "NameSubtext_lang" in spell_layout.columns:
         spell_layout.set_text(spells, row, "NameSubtext_lang", "")
-    if description:
-        if "Description_lang" in spell_layout.columns:
-            spell_layout.set_text(spells, row, "Description_lang", description.strip())
-        if "AuraDescription_lang" in spell_layout.columns:
-            spell_layout.set_text(spells, row, "AuraDescription_lang", description.strip())
+    # Do not inherit the template mount's tooltip. A blank description must stay blank;
+    # otherwise the new spell can display the original mount's text in-game.
+    for column in ("Description_lang", "AuraDescription_lang"):
+        if column in spell_layout.columns:
+            spell_layout.set_text(spells, row, column, description.strip())
     spell_layout.set(row, "SpellIconID", icon_id)
     if "ActiveIconID" in spell_layout.columns:
         spell_layout.set(row, "ActiveIconID", icon_id)
