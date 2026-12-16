@@ -86,6 +86,8 @@ def register_spell(
             break
     if icon_id is None:
         icon_id = icons.next_free_id()
+        if icon_id > 0xFFFFFFFF:
+            raise DBCError("no free SpellIcon ID remains in the 32-bit ID range")
         icon_row = icon_layout.blank()
         icon_layout.set(icon_row, "ID", icon_id)
         icon_row[texture_at] = icons.add_string(icon_name)
