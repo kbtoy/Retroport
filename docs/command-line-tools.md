@@ -128,6 +128,33 @@ retroport-gui               # the desktop app (Convert / Register / Settings tab
 
 CLI:
 
+### Extracting the WotLK mount and spell tables
+
+The MPQ reader extracts the effective 3.3.5a DBCs in client patch-priority order,
+including open WarcraftXL patch folders. This is independent of modern DB2 conversion
+and does not require WoWDBDefs or the WarcraftXL DB2 extension.
+
+```powershell
+retroport extract-client-dbc --client "D:\\World of Warcraft 3.3.5a" --out "D:\\Retroport\\client-dbc"
+```
+
+By default this extracts `CreatureDisplayInfo.dbc`, `CreatureModelData.dbc`,
+`Spell.dbc` and `SpellIcon.dbc`. To extract only the spell tables:
+
+```powershell
+retroport extract-spell-dbc --client "D:\\World of Warcraft 3.3.5a" --out "D:\\Retroport\\spell-dbc"
+```
+
+The client is read-only and the output folder must be outside it. Every table is
+validated as a complete WDBC before output is written. The two creature tables are
+also checked against their 3.3.5a field counts (16 and 28). A
+`client-dbc-manifest.json` records row/field counts, source patch archive and SHA-256.
+
+This extracts the target client's spell tables; it does not claim that modern DB2
+spell rows can be copied byte-for-byte into LK. Modern DB2 conversion still needs a
+matching DBD definition and a valid WotLK mapping. The mount path must continue to
+work with the extracted DBCs even when DB2 data or the WarcraftXL DB2 extension is absent.
+
 ```bash
 retroport scan  I:\extract --report          # inventory + per-file blockers; --skel-only lists .skel models
 retroport inspect  I:\extract\...\foo.m2      # one file, full detail
