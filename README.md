@@ -48,9 +48,9 @@ server - in one click, with a backup of everything it changes and an Undo.
    **Stats**, then **Backport > Install**. When it's done: apply the item SQL it shows to your world database, restart the
    worldserver, and log in.
 
-## What you need
+## Supported platform
 
-- **Windows 10 or 11.** The app's window is Microsoft Edge's app mode (Edge comes with Windows).
+- **Windows 10 or Windows 11, 64-bit only.** Retroport Workbench is a Windows-only application. Linux, macOS and other operating systems are not supported and are not build or test targets. The app's window is Microsoft Edge's app mode (Edge comes with Windows).
 - **The internet.** Retail's items, models and textures come from [wago.tools](https://wago.tools).
   The first Install also downloads the two programs that do the conversion from their authors'
   GitHub pages (see [Credits](#credits)).

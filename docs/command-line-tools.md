@@ -128,6 +128,50 @@ retroport-gui               # the desktop app (Convert / Register / Settings tab
 
 CLI:
 
+### Extracting the WotLK mount and spell tables
+
+The MPQ reader extracts the effective 3.3.5a DBCs in client patch-priority order,
+including open WarcraftXL patch folders. This is independent of modern DB2 conversion
+and does not require WoWDBDefs or the WarcraftXL DB2 extension.
+
+```powershell
+retroport extract-client-dbc --client "D:\World of Warcraft 3.3.5a" --out "D:\Retroport\\client-dbc"
+```
+
+By default this extracts `CreatureDisplayInfo.dbc`, `CreatureModelData.dbc`,
+`Spell.dbc` and `SpellIcon.dbc`. To extract only the spell tables:
+
+```powershell
+retroport extract-spell-dbc --client "D:\World of Warcraft 3.3.5a" --out "D:\Retroport\\spell-dbc"
+```
+
+The client is read-only and the output folder must be outside it. Every table is
+validated as a complete WDBC before output is written. All four tables are
+checked against their 3.3.5a field counts (16, 28, 234 and 2 respectively). A
+`client-dbc-manifest.json` records row/field counts, source patch archive and SHA-256.
+
+To create a new LK mount spell from an existing LK mount spell (so its native mount
+effect is preserved), use the extracted tables and WoWDBDefs' `definitions` folder:
+
+```powershell
+retroport register-spell --dbc-dir "D:\Retroport\\client-dbc" --out "D:\Retroport\\patch\\DBFilesClient" --dbd "D:\WoWDBDefs\\definitions" --template-spell-id 12345 --name "Custom Mount" --icon "Ability_Mount_Custom"
+```
+
+Replace `12345` with the ID of a suitable mount spell already in your 3.3.5a
+`Spell.dbc`. The command allocates a free spell ID and icon ID, clones the template's
+effect data, updates the localized name and icon reference, optionally updates the
+description, and verifies the `Spell.dbc -> SpellIcon.dbc` link. If the icon texture
+name already exists, it reuses that icon row. The source DBCs are never overwritten.
+The output `Spell.dbc` and `SpellIcon.dbc` must be installed in the client patch and
+copied to the server's DBC folder. Also place the matching icon texture at
+`Interface\Icons\<icon-name>.blp` in the client patch. This creates the spell DBC rows; it does not create
+the server-side spell scripts or mount creature records automatically.
+
+This extracts the target client's spell tables; it does not claim that modern DB2
+spell rows can be copied byte-for-byte into LK. Modern DB2 conversion still needs a
+matching DBD definition and a valid WotLK mapping. The mount path must continue to
+work with the extracted DBCs even when DB2 data or the WarcraftXL DB2 extension is absent.
+
 ```bash
 retroport scan  I:\extract --report          # inventory + per-file blockers; --skel-only lists .skel models
 retroport inspect  I:\extract\...\foo.m2      # one file, full detail

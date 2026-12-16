@@ -19,7 +19,7 @@ Start
 
 What it needs
 -------------
-- Windows 10 or 11. Its window is Microsoft Edge's app mode (Edge comes with Windows).
+- Windows 10 or Windows 11, 64-bit only. Retroport Workbench is Windows-only; Linux, macOS and other operating systems are not supported or tested. Its window is Microsoft Edge's app mode (Edge comes with Windows).
 - The internet. Retail's items, models and textures come from wago.tools, and the first Install
   downloads the retail backport kit and Equip Plus's tools from their authors' GitHub pages (always
   these copies, at the versions this release is tested with):

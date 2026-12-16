@@ -7,6 +7,9 @@
     retroport check <md20> [--json]                  WotLK render-blocker diagnostics on converted output
     retroport bake <md20> --slot N=path [--json]     bake in-game texture paths into type-0 slots
     retroport repair <md20> --source-m2 <m2>         restore data MultiConverter overwrote at 0x130
+    retroport extract-client-dbc --client --out     extract mount + spell DBCs from a 3.3.5a client
+    retroport extract-spell-dbc --client --out      extract Spell.dbc + SpellIcon.dbc only
+    retroport register-spell --dbc-dir --out ...    clone a WotLK mount spell + icon
     retroport register --dbc-dir --out --path        add CreatureModelData/DisplayInfo rows + SQL
     retroport register-item --dbc-dir --out ...      add an ItemDisplayInfo row (+ Item.dbc repoint) + SQL
     retroport textures <blp|dir>... --out --target   resize armor/object textures for 3.3.5
@@ -520,6 +523,43 @@ def repair(
     console.print(f"[green]Repaired[/] {', '.join(repaired)} -> {out_path}")
 
 
+@app.command("extract-client-dbc")
+def extract_client_dbc(
+    client: str = typer.Option(..., "--client", help="WoW 3.3.5a folder containing Data/ and Wow.exe."),
+    out: str = typer.Option(..., "--out", help="Separate folder for extracted DBCs."),
+    spells: bool = typer.Option(True, "--spells/--no-spells", help="Also extract Spell.dbc and SpellIcon.dbc (default: yes)."),
+) -> None:
+    """Extract the WotLK mount DBCs and, by default, Spell.dbc + SpellIcon.dbc."""
+    from .client_tables import extract_client_tables
+    try:
+        result = extract_client_tables(client, out, include_spells=spells)
+    except (OSError, ValueError) as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(code=2)
+    console.print(f"[green]Extracted {len(result['files'])} DBC files[/] -> {result['output_dir']}")
+    for name, info in result["tables"].items():
+        console.print(f"  {name}: {info['records']:,} rows, {info['fields']} fields [dim]({info['source_archive']})[/]")
+    console.print(f"  manifest: {result['manifest']}")
+
+
+@app.command("extract-spell-dbc")
+def extract_spell_dbc(
+    client: str = typer.Option(..., "--client", help="WoW 3.3.5a folder containing Data/ and Wow.exe."),
+    out: str = typer.Option(..., "--out", help="Separate folder for Spell.dbc and SpellIcon.dbc."),
+) -> None:
+    """Extract the complete Spell.dbc and SpellIcon.dbc tables from the client."""
+    from .client_tables import extract_client_tables
+    try:
+        result = extract_client_tables(client, out, only_spells=True)
+    except (OSError, ValueError) as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(code=2)
+    console.print(f"[green]Extracted Spell tables[/] -> {result['output_dir']}")
+    for name, info in result["tables"].items():
+        console.print(f"  {name}: {info['records']:,} rows, {info['fields']} fields [dim]({info['source_archive']})[/]")
+    console.print(f"  manifest: {result['manifest']}")
+
+
 @app.command()
 def register(
     dbc_dir: str = typer.Option(..., "--dbc-dir", help="Folder with the extracted 3.3.5a CreatureModelData/DisplayInfo.dbc."),
@@ -565,6 +605,40 @@ def register(
     console.print(f"  {r.model_dbc}\n  {r.display_dbc}")
     console.print("[dim]Put BOTH DBCs in the client patch (DBFilesClient\\) AND the server's dbc\\ folder.[/]\n")
     console.print(r.sql, markup=False, highlight=False)
+
+
+@app.command("register-spell")
+def register_spell_command(
+    dbc_dir: str = typer.Option(..., "--dbc-dir", help="Folder containing the extracted 3.3.5a Spell.dbc and SpellIcon.dbc."),
+    out: str = typer.Option(..., "--out", help="Separate output folder for the patched spell DBCs."),
+    dbd: str = typer.Option(..., "--dbd", help="WoWDBDefs definitions folder for the 3.3.5a layouts."),
+    template_spell_id: int = typer.Option(..., "--template-spell-id", help="Existing WotLK mount spell whose effect/behavior will be cloned."),
+    name: str = typer.Option(..., "--name", help="Name for the new spell."),
+    icon: str = typer.Option(..., "--icon", help="Bare SpellIcon texture name (without path; .blp optional)."),
+    spell_id: int = typer.Option(0, "--spell-id", help="New spell ID (0 = next free ID)."),
+    description: str = typer.Option("", "--description", help="Optional localized tooltip/description."),
+    json_out: bool = typer.Option(False, "--json", help="Emit the result as JSON."),
+) -> None:
+    """Create a WotLK spell by cloning a mount spell template and assigning a new icon."""
+    from .spelldbc import register_spell
+    try:
+        result = register_spell(
+            dbc_dir, out, dbd, template_spell_id=template_spell_id, name=name, icon=icon,
+            spell_id=spell_id or None, description=description,
+        )
+    except (OSError, ValueError) as exc:
+        if json_out:
+            _emit_json("register-spell", False, None, str(exc))
+        else:
+            console.print(f"[red]{exc}[/]")
+        raise typer.Exit(code=2)
+    if json_out:
+        print(json.dumps({"ok": True, "command": "register-spell", "error": None, "result": result}, indent=2))
+        raise typer.Exit(code=0)
+    console.print(f"[green]Spell {result['spell_id']}[/] cloned from {result['template_spell_id']}")
+    console.print(f"  SpellIcon {result['icon_id']}: {result['icon']}")
+    console.print(f"  {result['spell_dbc']}\n  {result['spell_icon_dbc']}")
+    console.print("[dim]Pack BOTH DBCs into the client patch's DBFilesClient folder and copy them to the server dbc folder.[/]")
 
 
 @app.command("register-item")
