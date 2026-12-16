@@ -150,6 +150,22 @@ validated as a complete WDBC before output is written. All four tables are
 checked against their 3.3.5a field counts (16, 28, 234 and 2 respectively). A
 `client-dbc-manifest.json` records row/field counts, source patch archive and SHA-256.
 
+To create a new LK mount spell from an existing LK mount spell (so its native mount
+effect is preserved), use the extracted tables and WoWDBDefs' `definitions` folder:
+
+```powershell
+retroport register-spell --dbc-dir "D:\\Retroport\\client-dbc" --out "D:\\Retroport\\patch\\DBFilesClient" --dbd "D:\\WoWDBDefs\\definitions" --template-spell-id 12345 --name "Custom Mount" --icon "Ability_Mount_Custom"
+```
+
+Replace `12345` with the ID of a suitable mount spell already in your 3.3.5a
+`Spell.dbc`. The command allocates a free spell ID and icon ID, clones the template's
+effect data, updates the localized name and icon reference, optionally updates the
+description, and verifies the `Spell.dbc -> SpellIcon.dbc` link. If the icon texture
+name already exists, it reuses that icon row. The source DBCs are never overwritten.
+The output `Spell.dbc` and `SpellIcon.dbc` must be installed in the client patch and
+copied to the server's DBC folder. This creates the spell DBC rows; it does not create
+the server-side spell scripts or mount creature records automatically.
+
 This extracts the target client's spell tables; it does not claim that modern DB2
 spell rows can be copied byte-for-byte into LK. Modern DB2 conversion still needs a
 matching DBD definition and a valid WotLK mapping. The mount path must continue to
