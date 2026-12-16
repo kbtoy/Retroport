@@ -147,7 +147,7 @@ retroport extract-spell-dbc --client "D:\\World of Warcraft 3.3.5a" --out "D:\\R
 
 The client is read-only and the output folder must be outside it. Every table is
 validated as a complete WDBC before output is written. The two creature tables are
-also checked against their 3.3.5a field counts (16 and 28). A
+checked against their 3.3.5a field counts (16, 28, 234 and 2 respectively). A
 `client-dbc-manifest.json` records row/field counts, source patch archive and SHA-256.
 
 This extracts the target client's spell tables; it does not claim that modern DB2
