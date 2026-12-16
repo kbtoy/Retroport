@@ -74,13 +74,12 @@ def extract_client_tables(
     if not client.is_dir():
         raise DBCError(f"client folder does not exist: {client}")
     try:
-        if os.path.commonpath((str(client), str(output))) == str(client):
-            raise DBCError("output folder must be outside the WoW client folder")
+        inside_client = os.path.commonpath((str(client), str(output))) == str(client)
     except ValueError:
         # Different Windows drives cannot overlap.
-        pass
-    if client == output:
-        raise DBCError("output folder must differ from the WoW client folder")
+        inside_client = False
+    if inside_client or client == output:
+        raise DBCError("output folder must be outside the WoW client folder")
 
     expected = {}
     if not only_spells:
