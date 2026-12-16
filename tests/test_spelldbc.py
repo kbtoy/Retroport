@@ -121,3 +121,28 @@ def test_register_spell_refuses_path_as_icon(tmp_path, monkeypatch):
             str(source), str(tmp_path / "out"), "unused",
             template_spell_id=100, name="Mount", icon="Interface\\Icons\\MountIcon",
         )
+
+
+
+def test_register_spell_clears_template_description_when_not_supplied(tmp_path, monkeypatch):
+    monkeypatch.setattr(spelldbc, "DbcLayout", _FakeLayout)
+    source = tmp_path / "dbc"
+    _input_dbcs(source)
+    # Seed a template description in all locale columns.
+    original = DBCFile.load(str(source / "Spell.dbc"))
+    row = original.find_by_id(100)
+    assert row is not None
+    offset = original.add_string("Original template tooltip")
+    row[37:53] = [offset] * 16
+    row[54:70] = [offset] * 16
+    original.save(str(source / "Spell.dbc"))
+
+    result = spelldbc.register_spell(
+        str(source), str(tmp_path / "out"), "unused-definitions",
+        template_spell_id=100, name="Custom Mount", icon="MountIcon",
+    )
+    output = DBCFile.load(result["spell_dbc"])
+    created = output.find_by_id(result["spell_id"])
+    assert created is not None
+    assert all(value == 0 for value in created[37:53])
+    assert all(value == 0 for value in created[54:70])
