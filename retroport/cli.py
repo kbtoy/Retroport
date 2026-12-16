@@ -520,6 +520,43 @@ def repair(
     console.print(f"[green]Repaired[/] {', '.join(repaired)} -> {out_path}")
 
 
+@app.command("extract-client-dbc")
+def extract_client_dbc(
+    client: str = typer.Option(..., "--client", help="WoW 3.3.5a folder containing Data/ and Wow.exe."),
+    out: str = typer.Option(..., "--out", help="Separate folder for extracted DBCs."),
+    spells: bool = typer.Option(True, "--spells/--no-spells", help="Also extract Spell.dbc and SpellIcon.dbc (default: yes)."),
+) -> None:
+    """Extract the WotLK mount DBCs and, by default, Spell.dbc + SpellIcon.dbc."""
+    from .client_tables import extract_client_tables
+    try:
+        result = extract_client_tables(client, out, include_spells=spells)
+    except (OSError, ValueError) as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(code=2)
+    console.print(f"[green]Extracted {len(result['files'])} DBC files[/] -> {result['output_dir']}")
+    for name, info in result["tables"].items():
+        console.print(f"  {name}: {info['records']:,} rows, {info['fields']} fields [dim]({info['source_archive']})[/]")
+    console.print(f"  manifest: {result['manifest']}")
+
+
+@app.command("extract-spell-dbc")
+def extract_spell_dbc(
+    client: str = typer.Option(..., "--client", help="WoW 3.3.5a folder containing Data/ and Wow.exe."),
+    out: str = typer.Option(..., "--out", help="Separate folder for Spell.dbc and SpellIcon.dbc."),
+) -> None:
+    """Extract the complete Spell.dbc and SpellIcon.dbc tables from the client."""
+    from .client_tables import extract_client_tables
+    try:
+        result = extract_client_tables(client, out, only_spells=True)
+    except (OSError, ValueError) as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(code=2)
+    console.print(f"[green]Extracted Spell tables[/] -> {result['output_dir']}")
+    for name, info in result["tables"].items():
+        console.print(f"  {name}: {info['records']:,} rows, {info['fields']} fields [dim]({info['source_archive']})[/]")
+    console.print(f"  manifest: {result['manifest']}")
+
+
 @app.command()
 def register(
     dbc_dir: str = typer.Option(..., "--dbc-dir", help="Folder with the extracted 3.3.5a CreatureModelData/DisplayInfo.dbc."),
