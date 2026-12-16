@@ -51,7 +51,6 @@ from . import itemstats as IS
 from . import models as M
 from . import pick as P
 from . import wotlk as WK
-from ..client import detect_client
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 SETTINGS_PATH = os.path.join(os.path.expanduser("~"), ".retroport", "workbench.json")
@@ -156,11 +155,9 @@ class Settings:
     def problems(self) -> list[str]:
         out = []
         if not self.client:
-            out.append("choose your WoW 3.3.5a + WarcraftXL client folder in Settings")
-        else:
-            detection = detect_client(self.client)
-            if not detection.valid:
-                out.extend(detection.errors)
+            out.append("choose your 3.3.5 client folder in Settings")
+        elif not os.path.isdir(os.path.join(self.client, "Data")):
+            out.append(f"{self.client} has no Data folder - is it the 3.3.5 client?")
         out += [p for p in map(self.source_problem, self.effective_sources()) if p]
         return out
 
@@ -838,11 +835,10 @@ class Workbench:
             out[name] = [ok, text]
         c = st.client
         if c:
-            detection = detect_client(c)
-            detail = detection.summary
-            if detection.extensions:
-                detail += ": " + ", ".join(ext.name for ext in detection.extensions)
-            put("client", detection.valid, detail)
+            data = os.path.isdir(os.path.join(c, "Data"))
+            exe = any(os.path.isfile(os.path.join(c, n)) for n in ("Wow.exe", "wow.exe", "WoW.exe"))
+            put("client", data, ("3.3.5 client" + ("" if exe else " (no Wow.exe here)") +
+                                 (f": {len(self.in_client):,} items" if self.in_client else "")) if data else "no Data folder here")
         if kc.server_dbc:
             ok = os.path.isfile(os.path.join(kc.server_dbc, "Item.dbc"))
             put("server_dbc", ok, "Item.dbc and its tables are here" if ok else "no Item.dbc here")
