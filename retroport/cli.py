@@ -7,7 +7,7 @@
     retroport check <md20> [--json]                  WotLK render-blocker diagnostics on converted output
     retroport bake <md20> --slot N=path [--json]     bake in-game texture paths into type-0 slots
     retroport repair <md20> --source-m2 <m2>         restore data MultiConverter overwrote at 0x130
-    retroport register --dbc-dir --out --path        add CreatureModelData/DisplayInfo rows + SQL
+    retroport extract-client-dbc --client --out     extract mount + spell DBCs from a 3.3.5a client\n    retroport extract-spell-dbc --client --out      extract Spell.dbc + SpellIcon.dbc only\n    retroport register --dbc-dir --out --path        add CreatureModelData/DisplayInfo rows + SQL
     retroport register-item --dbc-dir --out ...      add an ItemDisplayInfo row (+ Item.dbc repoint) + SQL
     retroport textures <blp|dir>... --out --target   resize armor/object textures for 3.3.5
     retroport helms <helm_x_hum.m2> --out ...        convert every 3.3.5 race/gender variant of a helm
