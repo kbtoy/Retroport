@@ -135,18 +135,18 @@ including open WarcraftXL patch folders. This is independent of modern DB2 conve
 and does not require WoWDBDefs or the WarcraftXL DB2 extension.
 
 ```powershell
-retroport extract-client-dbc --client "D:\\World of Warcraft 3.3.5a" --out "D:\\Retroport\\client-dbc"
+retroport extract-client-dbc --client "D:\World of Warcraft 3.3.5a" --out "D:\Retroport\\client-dbc"
 ```
 
 By default this extracts `CreatureDisplayInfo.dbc`, `CreatureModelData.dbc`,
 `Spell.dbc` and `SpellIcon.dbc`. To extract only the spell tables:
 
 ```powershell
-retroport extract-spell-dbc --client "D:\\World of Warcraft 3.3.5a" --out "D:\\Retroport\\spell-dbc"
+retroport extract-spell-dbc --client "D:\World of Warcraft 3.3.5a" --out "D:\Retroport\\spell-dbc"
 ```
 
 The client is read-only and the output folder must be outside it. Every table is
-validated as a complete WDBC before output is written. The two creature tables are
+validated as a complete WDBC before output is written. All four tables are
 checked against their 3.3.5a field counts (16, 28, 234 and 2 respectively). A
 `client-dbc-manifest.json` records row/field counts, source patch archive and SHA-256.
 
