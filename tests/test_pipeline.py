@@ -151,14 +151,19 @@ def test_pipeline_txid_skips_without_m2mod(tmp_path):
     assert _stage(result, "txid").skipped
 
 
-def test_pipeline_convert_skipped_without_tool(tmp_path):
+def test_pipeline_convert_fails_without_required_tool(tmp_path):
     model = _setup_skel_model(tmp_path)
     cfg = PipelineConfig(engine="multiconverter", model=model, out_dir=str(tmp_path / "out"),
                          do_check=False, tools={})
     result = Pipeline(cfg, on_log=lambda m: None).run()
     convert = _stage(result, "convert")
-    assert convert.skipped and not convert.ok
-    assert result.ok                                      # a skipped stage doesn't fail the run
+    assert not convert.skipped and not convert.ok
+    assert not result.ok
+    assert result.stages[-1].name == "convert"            # dependent stages must not run
+
+
+def test_pipeline_texture_baking_is_opt_in():
+    assert PipelineConfig(model="input.m2", out_dir="out").do_texbake is False
 
 
 def test_pipeline_refuses_to_write_into_the_models_folder(tmp_path):
@@ -187,6 +192,7 @@ def test_pipeline_texbake_fills_empty_slots_from_txid(tmp_path, monkeypatch):
     logs = []
     out = tmp_path / "out"
     cfg = PipelineConfig(engine="multiconverter", model=str(src / "sword.m2"), out_dir=str(out), do_check=False,
+                         do_texbake=True,
                          tools={"multiconverter": "C:/fake/MC.exe", "listfile": str(listfile)})
     result = Pipeline(cfg, on_log=logs.append).run()
 
