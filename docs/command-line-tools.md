@@ -163,7 +163,8 @@ effect data, updates the localized name and icon reference, optionally updates t
 description, and verifies the `Spell.dbc -> SpellIcon.dbc` link. If the icon texture
 name already exists, it reuses that icon row. The source DBCs are never overwritten.
 The output `Spell.dbc` and `SpellIcon.dbc` must be installed in the client patch and
-copied to the server's DBC folder. This creates the spell DBC rows; it does not create
+copied to the server's DBC folder. Also place the matching icon texture at
+`Interface\\Icons\\<icon-name>.blp` in the client patch. This creates the spell DBC rows; it does not create
 the server-side spell scripts or mount creature records automatically.
 
 This extracts the target client's spell tables; it does not claim that modern DB2
