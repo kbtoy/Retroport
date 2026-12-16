@@ -634,7 +634,7 @@ def register_spell_command(
         raise typer.Exit(code=0)
     console.print(f"[green]Spell {result['spell_id']}[/] cloned from {result['template_spell_id']}")
     console.print(f"  SpellIcon {result['icon_id']}: {result['icon']}")
-    console.print(f"  {result['spell_dbc']}\\n  {result['spell_icon_dbc']}")
+    console.print(f"  {result['spell_dbc']}\n  {result['spell_icon_dbc']}")
     console.print("[dim]Pack BOTH DBCs into the client patch's DBFilesClient folder and copy them to the server dbc folder.[/]")
 
 
