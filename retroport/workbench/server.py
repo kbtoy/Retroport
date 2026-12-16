@@ -838,10 +838,11 @@ class Workbench:
             out[name] = [ok, text]
         c = st.client
         if c:
-            data = os.path.isdir(os.path.join(c, "Data"))
-            exe = any(os.path.isfile(os.path.join(c, n)) for n in ("Wow.exe", "wow.exe", "WoW.exe"))
-            put("client", data, ("3.3.5 client" + ("" if exe else " (no Wow.exe here)") +
-                                 (f": {len(self.in_client):,} items" if self.in_client else "")) if data else "no Data folder here")
+            detection = detect_client(c)
+            detail = detection.summary
+            if detection.extensions:
+                detail += ": " + ", ".join(ext.name for ext in detection.extensions)
+            put("client", detection.valid, detail)
         if kc.server_dbc:
             ok = os.path.isfile(os.path.join(kc.server_dbc, "Item.dbc"))
             put("server_dbc", ok, "Item.dbc and its tables are here" if ok else "no Item.dbc here")
