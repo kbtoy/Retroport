@@ -154,7 +154,7 @@ To create a new LK mount spell from an existing LK mount spell (so its native mo
 effect is preserved), use the extracted tables and WoWDBDefs' `definitions` folder:
 
 ```powershell
-retroport register-spell --dbc-dir "D:\\Retroport\\client-dbc" --out "D:\\Retroport\\patch\\DBFilesClient" --dbd "D:\\WoWDBDefs\\definitions" --template-spell-id 12345 --name "Custom Mount" --icon "Ability_Mount_Custom"
+retroport register-spell --dbc-dir "D:\Retroport\\client-dbc" --out "D:\Retroport\\patch\\DBFilesClient" --dbd "D:\WoWDBDefs\\definitions" --template-spell-id 12345 --name "Custom Mount" --icon "Ability_Mount_Custom"
 ```
 
 Replace `12345` with the ID of a suitable mount spell already in your 3.3.5a
@@ -164,7 +164,7 @@ description, and verifies the `Spell.dbc -> SpellIcon.dbc` link. If the icon tex
 name already exists, it reuses that icon row. The source DBCs are never overwritten.
 The output `Spell.dbc` and `SpellIcon.dbc` must be installed in the client patch and
 copied to the server's DBC folder. Also place the matching icon texture at
-`Interface\\Icons\\<icon-name>.blp` in the client patch. This creates the spell DBC rows; it does not create
+`Interface\Icons\<icon-name>.blp` in the client patch. This creates the spell DBC rows; it does not create
 the server-side spell scripts or mount creature records automatically.
 
 This extracts the target client's spell tables; it does not claim that modern DB2
