@@ -51,6 +51,7 @@ from . import itemstats as IS
 from . import models as M
 from . import pick as P
 from . import wotlk as WK
+from ..client import detect_client
 
 STATIC = os.path.join(os.path.dirname(__file__), "static")
 SETTINGS_PATH = os.path.join(os.path.expanduser("~"), ".retroport", "workbench.json")
@@ -155,9 +156,11 @@ class Settings:
     def problems(self) -> list[str]:
         out = []
         if not self.client:
-            out.append("choose your 3.3.5 client folder in Settings")
-        elif not os.path.isdir(os.path.join(self.client, "Data")):
-            out.append(f"{self.client} has no Data folder - is it the 3.3.5 client?")
+            out.append("choose your WoW 3.3.5a + WarcraftXL client folder in Settings")
+        else:
+            detection = detect_client(self.client)
+            if not detection.valid:
+                out.extend(detection.errors)
         out += [p for p in map(self.source_problem, self.effective_sources()) if p]
         return out
 
