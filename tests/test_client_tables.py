@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -96,3 +97,34 @@ def test_refuses_output_inside_client(fake_client):
         client_tables.extract_client_tables(
             str(client), str(client / "extracted")
         )
+
+
+def test_failed_commit_restores_previous_dbc_set(fake_client, monkeypatch):
+    client, out, _files = fake_client
+    out.mkdir()
+    names = [
+        "CreatureDisplayInfo.dbc",
+        "CreatureModelData.dbc",
+        "Spell.dbc",
+        "SpellIcon.dbc",
+        "client-dbc-manifest.json",
+    ]
+    previous = {name: f"previous:{name}".encode() for name in names}
+    for name, data in previous.items():
+        (out / name).write_bytes(data)
+
+    real_replace = os.replace
+
+    def fail_on_spell_icon_stage(source, destination):
+        source = Path(source)
+        if source.parent.name == "payload" and source.name == "SpellIcon.dbc":
+            raise OSError("simulated disk failure")
+        return real_replace(source, destination)
+
+    monkeypatch.setattr(client_tables.os, "replace", fail_on_spell_icon_stage)
+    with pytest.raises(DBCError, match="could not commit extracted DBC set"):
+        client_tables.extract_client_tables(str(client), str(out))
+
+    for name, data in previous.items():
+        assert (out / name).read_bytes() == data
+    assert not list(out.parent.glob(".retroport-dbc-*"))
