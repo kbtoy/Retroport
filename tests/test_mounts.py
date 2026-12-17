@@ -135,3 +135,14 @@ def test_build_mount_can_package_optional_rideable_spell(monkeypatch, tmp_path):
     assert calls["creature_entry"] == 555
     install = (output / "INSTALL.txt").read_text()
     assert "Mount spell ID: 99001" in install
+
+
+def test_build_mount_refuses_output_inside_client_without_creating_anything(monkeypatch, tmp_path):
+    client, model = _setup(monkeypatch, tmp_path)
+    output = client / "generated" / "package"
+    with pytest.raises(mounts.MountBuildError, match="outside both"):
+        mounts.build_mount(
+            client_dir=str(client), model_path=str(model), out_dir=str(output),
+            ingame_path="Creature/Mounts/mount.m2",
+        )
+    assert not (client / "generated").exists()
