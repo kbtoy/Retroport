@@ -204,15 +204,15 @@ def build_mount(
         if spell_result and mount_item_entry is not None:
             slot = int(item_spell_slot)
             sql_text += (
-                "\\n\\n-- Link the new mount spell to an existing item (ON_USE = 0). "
-                "This only fills the selected slot when it is currently empty.\\n"
+                "\n\n-- Link the new mount spell to an existing item (ON_USE = 0). "
+                "This only fills the selected slot when it is currently empty.\n"
                 f"UPDATE `item_template` SET `spellid_{slot}` = {spell_result['spell_id']}, "
                 f"`spelltrigger_{slot}` = 0 WHERE `entry` = {int(mount_item_entry)} "
-                f"AND `spellid_{slot}` = 0;\\n"
+                f"AND `spellid_{slot}` = 0;\n"
                 f"SELECT `entry`, `spellid_{slot}`, `spelltrigger_{slot}` "
                 f"FROM `item_template` WHERE `entry` = {int(mount_item_entry)};"
             )
-        (sql_dir / "mount.sql").write_text(sql_text + "\\n", encoding="utf-8")
+        (sql_dir / "mount.sql").write_text(sql_text + "\n", encoding="utf-8")
         texture_lines = [
             "Retroport - texture slots for TXIS",
             "=================================",
