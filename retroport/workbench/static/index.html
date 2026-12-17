@@ -17,6 +17,7 @@
 <nav class="side">
   <button class="nav on" data-view="items">Items</button>
   <button class="nav" data-view="sets">Sets &amp; collections</button>
+  <button class="nav" data-view="mounts">Mounts</button>
   <button class="nav" data-view="basket">Basket <span class="count" id="basket-count">0</span></button>
   <button class="nav" data-view="stats">Stats <span class="count warn" id="stats-state" hidden></span></button>
   <button class="nav" data-view="backport">Backport <span class="count" id="kit-state"></span></button>
@@ -63,6 +64,42 @@
     <div class="summary" id="set-summary"></div>
     <div class="grid sets" id="set-grid"></div>
     <button class="more" id="set-more" hidden>Load more</button>
+  </section>
+
+  <section class="view" id="view-mounts" hidden>
+    <div class="page-head">
+      <div>
+        <h2>Creature mounts</h2>
+        <p class="muted">Convert a modern creature M2 and its SKIN/animation companions, register the WotLK creature DBC rows, and prepare client/server files plus SQL. Original files stay untouched.</p>
+      </div>
+    </div>
+    <div class="panel mount-panel">
+      <div class="mount-form">
+        <label>3.3.5a client folder <span class="muted small">Leave blank to use the client from Settings.</span>
+          <div class="mount-field"><input id="mount-client" spellcheck="false" placeholder="Client folder containing Data"><button class="btn ghost" id="mount-pick-client">Browse…</button></div>
+        </label>
+        <label>Modern mount model (.m2)
+          <div class="mount-field"><input id="mount-model" spellcheck="false" placeholder="Select the extracted modern M2"><button class="btn ghost" id="mount-pick-model">Browse…</button></div>
+        </label>
+        <label>Output package folder
+          <div class="mount-field"><input id="mount-out" spellcheck="false" placeholder="Choose a new, empty output folder"><button class="btn ghost" id="mount-pick-out">Browse…</button></div>
+        </label>
+        <label>In-game model path
+          <input id="mount-path" spellcheck="false" placeholder="Creature/Mounts/custom_mount.m2">
+        </label>
+        <div class="mount-row">
+          <label>Model scale <input id="mount-scale" type="number" min="0.01" max="100" step="0.01" value="1"></label>
+          <label>Creature entry IDs <input id="mount-entries" placeholder="Optional: 12345,12346"></label>
+        </div>
+        <div class="mount-row">
+          <label>Texture variations (3 bare names) <input id="mount-texvar" placeholder="Optional: mount_skin,mount_armor,"></label>
+          <label>Creature geoset data <input id="mount-geoset" type="number" min="0" step="1" value="0"></label>
+        </div>
+        <div class="mount-note">Textures are deliberately not converted or copied. Use TXIS for BLPs; the build creates a texture-slot report for you.</div>
+        <button class="btn big" id="mount-build">Build mount package</button>
+      </div>
+      <div id="mount-result" class="mount-result" aria-live="polite"></div>
+    </div>
   </section>
 
   <section class="view" id="view-basket" hidden>
