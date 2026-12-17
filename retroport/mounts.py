@@ -246,7 +246,7 @@ def build_mount(
             "spell": spell_manifest,
             "scale": float(scale),
             "texture_slots": [slot.__dict__ for slot in slots],
-            "extracted_dbc": extraction["tables"],
+            "extracted_dbc": {name: {k: v for k, v in info.items() if k != "path"}\n                               for name, info in extraction["tables"].items()},
             "converted_files": outputs,
             "texture_policy": "manual TXIS; no BLP conversion/copy",
             "mount_spell": spell_manifest,
