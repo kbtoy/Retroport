@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import os
 
-from .dbc import DBCError, DBCFile, _refuse_overwrite
+from .dbc import DBCError, DBCFile, _refuse_overwrite, verify_dbc
+from .safeio import write_verified_set
 from .dbclayout import DbcLayout
 
 
@@ -109,8 +110,12 @@ def register_spell(
     spells.add_record(row)
 
     os.makedirs(out_dir, exist_ok=True)
-    spell_path = spells.save(os.path.join(out_dir, "Spell.dbc"))
-    icon_path = icons.save(os.path.join(out_dir, "SpellIcon.dbc"))
+    spell_path = os.path.join(out_dir, "Spell.dbc")
+    icon_path = os.path.join(out_dir, "SpellIcon.dbc")
+    write_verified_set(
+        {spell_path: spells.to_bytes(), icon_path: icons.to_bytes()},
+        {spell_path: verify_dbc, icon_path: verify_dbc},
+    )
 
     # Verify the new spell and its icon resolve in the files that were actually written.
     written_spells = DBCFile.load(spell_path)
