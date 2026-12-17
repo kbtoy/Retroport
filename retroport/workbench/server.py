@@ -1036,6 +1036,13 @@ def make_handler(wb: Workbench):
                             texture_variations=tuple((list(b.get("texvar") or []) + ["", "", ""])[:3]),
                             geoset_data=int(b.get("geoset") or 0),
                             listfile_path=wb.settings.listfile or None,
+                            dbd_dir=str(b.get("dbd") or wb.settings.dbd or "") or None,
+                            template_spell_id=int(b.get("template_spell_id") or 0) or None,
+                            mount_creature_entry=int(b.get("mount_entry") or 0) or None,
+                            spell_name=str(b.get("spell_name") or ""),
+                            spell_icon=str(b.get("spell_icon") or ""),
+                            spell_description=str(b.get("spell_description") or ""),
+                            spell_id=int(b.get("spell_id") or 0) or None,
                             on_log=wb.say,
                         )
                         self._json(result)
