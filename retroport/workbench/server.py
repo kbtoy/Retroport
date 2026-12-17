@@ -1043,6 +1043,8 @@ def make_handler(wb: Workbench):
                             spell_icon=str(b.get("spell_icon") or ""),
                             spell_description=str(b.get("spell_description") or ""),
                             spell_id=int(b.get("spell_id") or 0) or None,
+                            mount_item_entry=int(b.get("item_entry") or 0) or None,
+                            item_spell_slot=int(b.get("item_spell_slot") or 1),
                             on_log=wb.say,
                         )
                         self._json(result)
