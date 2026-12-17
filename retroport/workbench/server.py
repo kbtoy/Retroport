@@ -181,6 +181,7 @@ class Workbench:
         self.bodies: CH.Bodies | None = None
         self.basket_path = os.path.join(settings.data_dir, "basket.json")
         self._lock = threading.Lock()
+        self._mount_lock = threading.Lock()
         self._loading = threading.Lock()
         self.last_hello = self.last_bye = 0.0         # the page's comings and goings (app.py)
         self.quitting = False                         # another copy of the app asked this one to stop
@@ -1018,6 +1019,37 @@ def make_handler(wb: Workbench):
                     b = body or {}
                     patterns = [tuple(x) for x in b.get("patterns") or []] or None
                     self._json({"path": P.pick(bool(b.get("folder", True)), b.get("title", ""), b.get("start", ""), patterns)})
+                elif url.path == "/api/mount/build":
+                    if not wb._mount_lock.acquire(blocking=False):
+                        raise RuntimeError("a mount build is already running")
+                    try:
+                        from ..mounts import build_mount
+                        b = body or {}
+                        result = build_mount(
+                            client_dir=str(b.get("client") or wb.settings.client or ""),
+                            model_path=str(b.get("model") or ""),
+                            out_dir=str(b.get("out") or ""),
+                            ingame_path=str(b.get("path") or ""),
+                            scale=float(b.get("scale") or 1.0),
+                            creature_entries=str(b.get("entries") or ""),
+                            search_term=str(b.get("search") or ""),
+                            texture_variations=tuple((list(b.get("texvar") or []) + ["", "", ""])[:3]),
+                            geoset_data=int(b.get("geoset") or 0),
+                            listfile_path=wb.settings.listfile or None,
+                            dbd_dir=str(b.get("dbd") or wb.settings.dbd or "") or None,
+                            template_spell_id=int(b.get("template_spell_id") or 0) or None,
+                            mount_creature_entry=int(b.get("mount_entry") or 0) or None,
+                            spell_name=str(b.get("spell_name") or ""),
+                            spell_icon=str(b.get("spell_icon") or ""),
+                            spell_description=str(b.get("spell_description") or ""),
+                            spell_id=int(b.get("spell_id") or 0) or None,
+                            mount_item_entry=int(b.get("item_entry") or 0) or None,
+                            item_spell_slot=int(b.get("item_spell_slot") or 1),
+                            on_log=wb.say,
+                        )
+                        self._json(result)
+                    finally:
+                        wb._mount_lock.release()
                 elif url.path == "/api/kit/run":
                     wb.run_kit((body or {}).get("action", ""), (body or {}).get("step", ""))
                     self._json(wb.kit_status())

@@ -151,14 +151,19 @@ def test_pipeline_txid_skips_without_m2mod(tmp_path):
     assert _stage(result, "txid").skipped
 
 
-def test_pipeline_convert_skipped_without_tool(tmp_path):
+def test_pipeline_convert_fails_without_required_tool(tmp_path):
     model = _setup_skel_model(tmp_path)
     cfg = PipelineConfig(engine="multiconverter", model=model, out_dir=str(tmp_path / "out"),
                          do_check=False, tools={})
     result = Pipeline(cfg, on_log=lambda m: None).run()
     convert = _stage(result, "convert")
-    assert convert.skipped and not convert.ok
-    assert result.ok                                      # a skipped stage doesn't fail the run
+    assert not convert.skipped and not convert.ok
+    assert not result.ok
+    assert result.stages[-1].name == "convert"            # dependent stages must not run
+
+
+def test_pipeline_texture_baking_is_opt_in():
+    assert PipelineConfig(model="input.m2", out_dir="out").do_texbake is False
 
 
 def test_pipeline_refuses_to_write_into_the_models_folder(tmp_path):
@@ -187,6 +192,7 @@ def test_pipeline_texbake_fills_empty_slots_from_txid(tmp_path, monkeypatch):
     logs = []
     out = tmp_path / "out"
     cfg = PipelineConfig(engine="multiconverter", model=str(src / "sword.m2"), out_dir=str(out), do_check=False,
+                         do_texbake=True,
                          tools={"multiconverter": "C:/fake/MC.exe", "listfile": str(listfile)})
     result = Pipeline(cfg, on_log=logs.append).run()
 
@@ -201,7 +207,68 @@ def test_pipeline_texbake_fills_empty_slots_from_txid(tmp_path, monkeypatch):
 
 def test_pipeline_texbake_skips_unconverted_model(tmp_path):
     model = _setup_skel_model(tmp_path)
-    cfg = PipelineConfig(engine="multiconverter", model=model, out_dir=str(tmp_path / "out"), do_convert=False, do_check=False)
+    cfg = PipelineConfig(engine="multiconverter", model=model, out_dir=str(tmp_path / "out"),
+                         do_convert=False, do_check=False, do_texbake=True)
     result = Pipeline(cfg, on_log=lambda m: None).run()
     tb = _stage(result, "texbake")
     assert tb.skipped and result.ok
+
+
+def test_multiconverter_refreshes_stale_output_and_restores_invalid_result(tmp_path, monkeypatch):
+    src = tmp_path / "src"
+    src.mkdir()
+    source_model = build_m2([])
+    source_skin = b"SKIN" + b"\\x00" * 60
+    (src / "beast.m2").write_bytes(source_model)
+    (src / "beast_lod0.skin").write_bytes(source_skin)
+    (src / "beast.manifest.json").write_text(json.dumps({
+        "skins": [{"fileDataID": 5, "file": "beast_lod0.skin"}],
+    }))
+
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "beast.m2").write_bytes(b"stale previous output")
+    seen = {}
+
+    def fake_mc(exe, m2_path, extra_args=None, work_dir=None, expect_growth=False):
+        with open(m2_path, "rb") as fh:
+            seen["input"] = fh.read()
+        with open(m2_path, "wb") as fh:
+            fh.write(b"corrupt output")
+        with open(out / "beast00.skin", "wb") as fh:
+            fh.write(b"corrupt skin")
+        return ToolResult(ok=True, stdout="finished")
+
+    monkeypatch.setattr("retroport.pipeline.run_multiconverter", fake_mc)
+    cfg = PipelineConfig(
+        engine="multiconverter", model=str(src / "beast.m2"), out_dir=str(out),
+        do_reinline=False, do_fixup=False, do_check=False, do_texbake=False,
+        tools={"multiconverter": "C:/fake/MultiConverter.exe"},
+    )
+    result = Pipeline(cfg, on_log=lambda m: None).run()
+
+    convert = _stage(result, "convert")
+    assert not result.ok and not convert.ok
+    assert "not MD20 v264" in convert.detail
+    assert seen["input"] == source_model                 # stale output was not reused
+    assert (out / "beast.m2").read_bytes() == source_model
+    assert (out / "beast00.skin").read_bytes() == source_skin
+
+
+def test_native_engine_refreshes_stale_output_when_conversion_is_disabled(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    source_model = build_m2([])
+    (src / "beast.m2").write_bytes(source_model)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "beast.m2").write_bytes(b"stale previous output")
+
+    cfg = PipelineConfig(
+        model=str(src / "beast.m2"), out_dir=str(out),
+        do_convert=False, do_fixup=False, do_check=False, do_texbake=False,
+    )
+    result = Pipeline(cfg, on_log=lambda m: None).run()
+
+    assert result.ok
+    assert (out / "beast.m2").read_bytes() == source_model

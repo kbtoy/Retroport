@@ -36,6 +36,82 @@ def write_verified(path: str, data: bytes, verify: Callable[[str], None] | None 
     return path
 
 
+
+def write_verified_set(
+    files: dict[str, bytes],
+    verifiers: dict[str, Callable[[str], None]] | None = None,
+) -> list[str]:
+    """Stage, verify, and replace a related set of files with rollback on failure.
+
+    All destinations must share one directory so staging, backups, and replacements
+    stay on the same volume. Existing destinations are copied before the first
+    replacement. If any replacement fails, already-replaced files are restored (or
+    removed when they did not previously exist).
+    """
+    if not files:
+        return []
+    destinations = list(files)
+    absolute = [os.path.abspath(path) for path in destinations]
+    normalized = [os.path.normcase(path) for path in absolute]
+    if len(set(normalized)) != len(normalized):
+        raise ValueError("output set contains duplicate destination paths")
+    folder = os.path.dirname(absolute[0])
+    if any(os.path.dirname(path) != folder for path in absolute[1:]):
+        raise ValueError("all files in an output set must share one destination folder")
+    os.makedirs(folder, exist_ok=True)
+
+    root = tempfile.mkdtemp(prefix=".~rp_set_", dir=folder)
+    payload = os.path.join(root, "payload")
+    backup = os.path.join(root, "backup")
+    os.makedirs(payload)
+    os.makedirs(backup)
+    staged: list[str] = []
+    backed_up: list[bool] = []
+    try:
+        for index, (destination, data) in enumerate(zip(absolute, files.values())):
+            if os.path.lexists(destination) and (os.path.islink(destination) or not os.path.isfile(destination)):
+                raise ValueError(f"output destination is not a regular file: {destinations[index]}")
+            stage_path = os.path.join(payload, str(index))
+            with open(stage_path, "wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            verify = (verifiers or {}).get(destinations[index])
+            if verify is not None:
+                verify(stage_path)
+            staged.append(stage_path)
+
+            previous = os.path.join(backup, str(index))
+            exists = os.path.isfile(destination)
+            backed_up.append(exists)
+            if exists:
+                shutil.copy2(destination, previous)
+
+        committed: list[int] = []
+        try:
+            for index, destination in enumerate(absolute):
+                os.replace(staged[index], destination)
+                committed.append(index)
+        except OSError as exc:
+            rollback_errors: list[str] = []
+            for index in reversed(committed):
+                destination = absolute[index]
+                previous = os.path.join(backup, str(index))
+                try:
+                    if backed_up[index]:
+                        os.replace(previous, destination)
+                    elif os.path.exists(destination):
+                        os.remove(destination)
+                except OSError as rollback_exc:
+                    rollback_errors.append(f"{destinations[index]}: {rollback_exc}")
+            detail = f"could not commit output file set: {exc}"
+            if rollback_errors:
+                detail += "; rollback also failed for " + ", ".join(rollback_errors)
+            raise OSError(detail) from exc
+    finally:
+        shutil.rmtree(root, ignore_errors=True)
+    return destinations
+
 def backup_files(paths: list[str], backup_dir: str) -> list[str]:
     """Copy each existing file in ``paths`` into ``backup_dir`` (overwriting an
     older backup of the same name). Returns the backup paths written."""

@@ -29,6 +29,7 @@ server - in one click, with a backup of everything it changes and an Undo.
   slot, split the way real WotLK items of the role split it, with armor, damage and durability as
   real WotLK items have them), or copy any real WotLK item's numbers. **Item sets** with set bonuses too:
   the bonuses come from your client's own item sets, with their in-game text.
+- **Build creature mounts** on the **Mounts** page: convert a modern M2 plus its SKIN/animation companions to 3.3.5a, extract the effective creature DBCs from your client, register CreatureModelData/CreatureDisplayInfo, and prepare the client/server DBCs and AzerothCore SQL. Optionally clone a 3.3.5a mount spell, bind its mounted aura to a creature entry, and link it to an existing item when the chosen spell slot is empty. BLP textures remain manual with TXIS; Retroport does not convert or copy them.
 - **Install** with one button, on the **Backport** page. It converts the basket for your client and
   adds it to what's in your game, installs the patch, adds the
   new items to your server's `Item.dbc` and `ItemDisplayInfo.dbc`, backs up everything it replaces,
@@ -48,9 +49,9 @@ server - in one click, with a backup of everything it changes and an Undo.
    **Stats**, then **Backport > Install**. When it's done: apply the item SQL it shows to your world database, restart the
    worldserver, and log in.
 
-## What you need
+## Supported platform
 
-- **Windows 10 or 11.** The app's window is Microsoft Edge's app mode (Edge comes with Windows).
+- **Windows 10 or Windows 11, 64-bit only.** Retroport Workbench is a Windows-only application. Linux, macOS and other operating systems are not supported and are not build or test targets. The app's window is Microsoft Edge's app mode (Edge comes with Windows).
 - **The internet.** Retail's items, models and textures come from [wago.tools](https://wago.tools).
   The first Install also downloads the two programs that do the conversion from their authors'
   GitHub pages (see [Credits](#credits)).

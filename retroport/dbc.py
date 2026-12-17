@@ -18,7 +18,7 @@ import struct
 
 from pydantic import BaseModel
 
-from .safeio import same_dir, write_verified
+from .safeio import same_dir, write_verified, write_verified_set
 from .sql import build_repoint_sql_block
 
 MAGIC = b"WDBC"
@@ -302,10 +302,15 @@ def ingame_model_path(path: str) -> str:
     if not p or p.startswith("\\") or (len(p) > 1 and p[1] == ":"):
         raise DBCError(f"'{path}' is not an in-game path - use the path inside the MPQ, "
                        "e.g. Creature\\Foo\\foo.m2, not a location on your computer")
+    # A client-relative path must never escape its MPQ root through dot segments.
+    parts = p.split("\\")
+    if any(part in ("", ".", "..") for part in parts):
+        raise DBCError(f"'{path}' contains an invalid or traversal path component")
+    if any(":" in part for part in parts):
+        raise DBCError(f"'{path}' contains an invalid ':' path component")
     if not p.lower().endswith((".m2", ".mdx")):
         raise DBCError(f"'{path}' must end in .m2 or .mdx")
     return p
-
 
 # --------------------------------------------------------------------------
 # creature registration
@@ -392,8 +397,12 @@ def register_creature_model(dbc_dir: str, out_dir: str, ingame_m2_path: str,
     ])
 
     os.makedirs(out_dir, exist_ok=True)
-    md_out = md.save(os.path.join(out_dir, "CreatureModelData.dbc"))
-    di_out = di.save(os.path.join(out_dir, "CreatureDisplayInfo.dbc"))
+    md_out = os.path.join(out_dir, "CreatureModelData.dbc")
+    di_out = os.path.join(out_dir, "CreatureDisplayInfo.dbc")
+    write_verified_set(
+        {md_out: md.to_bytes(), di_out: di.to_bytes()},
+        {md_out: verify_dbc, di_out: verify_dbc},
+    )
 
     # the DisplayInfo -> ModelData -> ModelName chain must resolve in what was written
     check_md, check_di = DBCFile.load(md_out), DBCFile.load(di_out)

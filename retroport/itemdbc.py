@@ -26,7 +26,8 @@ import os
 
 from pydantic import BaseModel
 
-from .dbc import DBCError, DBCFile, _load_expecting, _refuse_overwrite
+from .dbc import DBCError, DBCFile, _load_expecting, _refuse_overwrite, verify_dbc
+from .safeio import write_verified_set
 from .sql import parse_entries
 
 ITEM_DISPLAY_INFO_FIELDS = 25
@@ -202,8 +203,14 @@ def register_item_display(
                 missing.append(e)
 
     os.makedirs(out_dir, exist_ok=True)
-    idi_out = idi.save(os.path.join(out_dir, "ItemDisplayInfo.dbc"))
-    item_out = item.save(os.path.join(out_dir, "Item.dbc")) if (updated or added) else None
+    idi_out = os.path.join(out_dir, "ItemDisplayInfo.dbc")
+    outputs = {idi_out: idi.to_bytes()}
+    if updated or added:
+        item_out = os.path.join(out_dir, "Item.dbc")
+        outputs[item_out] = item.to_bytes()
+    else:
+        item_out = None
+    write_verified_set(outputs, {path: verify_dbc for path in outputs})
 
     check = DBCFile.load(idi_out).find_by_id(display_id)
     if check is None:

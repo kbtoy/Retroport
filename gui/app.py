@@ -95,9 +95,10 @@ class RetroportGUI(QWidget):
         self.cb_convert.setToolTip("Runs the conversion engine chosen in Settings (wotlkconv or MultiConverter)")
         self.cb_fixup = QCheckBox("Fixup"); self.cb_fixup.setChecked(True)
         self.cb_combiner = QCheckBox("Fix combiner flag"); self.cb_combiner.setChecked(True)
-        self.cb_texbake = QCheckBox("Bake textures"); self.cb_texbake.setChecked(True)
-        self.cb_texbake.setToolTip("After MultiConverter: fill empty type-0 texture slots from the "
-                                   "model's TXID via the listfile (Settings)")
+        self.cb_texbake = QCheckBox("Bake texture paths (optional)")
+        self.cb_texbake.setChecked(False)
+        self.cb_texbake.setToolTip("Optional M2 path editing only. Leave disabled when you will assign textures "
+                                   "yourself with TXIS; this does not convert or copy BLP files.")
         self.cb_check = QCheckBox("Check"); self.cb_check.setChecked(True)
         for cb in (self.cb_reinline, self.cb_polyreduce, self.cb_txid, self.cb_convert, self.cb_fixup,
                    self.cb_combiner, self.cb_texbake, self.cb_check):

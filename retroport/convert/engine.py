@@ -21,7 +21,7 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from ..formats.verify import m2_problems
-from ..safeio import write_verified
+from ..safeio import write_verified_set
 from .texbake import resolve_fdids
 
 # chunks whose payload is FileDataIDs (u32s; AFID's u16 pairs only add harmless extras)
@@ -190,15 +190,25 @@ def convert_with_wotlkconv(model_path: str, out_dir: str, *, output_stem: str | 
         if problems:
             raise ValueError("wotlkconv output failed verification: " + "; ".join(sorted(problems)))
 
-    write_verified(m2_out, out, clean_model)
-    result.output = m2_out
-    result.written.append(m2_out)
+    output_files = {m2_out: out}
+    verifiers = {m2_out: clean_model}
     for c in companions:
         result.notes += [EngineNote(n.level, n.code, n.message, c.filename) for n in c.result.notes
                          if n.level != "info"]
         if not c.data:                                # a companion that failed or was unavailable
             continue
         path = os.path.join(out_dir, os.path.basename(c.filename))
-        write_verified(path, c.data)
-        result.written.append(path)
+        if path in output_files:
+            return EngineResult(ok=False, error=f"duplicate converted output filename: {os.path.basename(path)}",
+                                notes=result.notes)
+        output_files[path] = c.data
+
+    try:
+        write_verified_set(output_files, verifiers)
+    except Exception as exc:
+        return EngineResult(ok=False, error=f"could not safely commit converted model and companions: {exc}",
+                            notes=result.notes)
+
+    result.output = m2_out
+    result.written = list(output_files)
     return result

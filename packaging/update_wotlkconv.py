@@ -15,6 +15,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -47,13 +48,33 @@ def main(argv: list[str]) -> int:
     if git(checkout, "status", "--porcelain", "--", "src", "LICENSE"):
         raise SystemExit(f"{checkout} has uncommitted changes: copy a commit, not a work in progress")
     commit, date = git(checkout, "rev-parse", "HEAD"), git(checkout, "log", "-1", "--format=%cs")
-    shutil.rmtree(DEST, ignore_errors=True)
-    shutil.copytree(src, DEST, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
-    shutil.copy2(os.path.join(checkout, "LICENSE"), os.path.join(DEST, "LICENSE"))
-    with open(os.path.join(DEST, "VENDORED.md"), "w", encoding="utf-8", newline="\n") as fh:
-        fh.write(NOTE.format(origin=ORIGIN, commit=commit, date=date))
-    print(f"wotlkconv {commit[:7]} ({date}) -> {DEST}")
-    return 0
+    stage_root = tempfile.mkdtemp(prefix=".wotlkconv-update-", dir=REPO)
+    staged = os.path.join(stage_root, "wotlkconv")
+    backup = None
+    try:
+        shutil.copytree(src, staged, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        shutil.copy2(os.path.join(checkout, "LICENSE"), os.path.join(staged, "LICENSE"))
+        with open(os.path.join(staged, "VENDORED.md"), "w", encoding="utf-8", newline="\n") as fh:
+            fh.write(NOTE.format(origin=ORIGIN, commit=commit, date=date))
+
+        # Keep the current vendored engine until the replacement is completely copied.
+        if os.path.exists(DEST):
+            backup = tempfile.mkdtemp(prefix=".wotlkconv-previous-", dir=REPO)
+            os.rmdir(backup)
+            os.replace(DEST, backup)
+        try:
+            os.replace(staged, DEST)
+        except BaseException:
+            if backup and os.path.exists(backup):
+                os.replace(backup, DEST)
+            raise
+        else:
+            if backup:
+                shutil.rmtree(backup, ignore_errors=True)
+        print(f"wotlkconv {commit[:7]} ({date}) -> {DEST}")
+        return 0
+    finally:
+        shutil.rmtree(stage_root, ignore_errors=True)
 
 
 if __name__ == "__main__":

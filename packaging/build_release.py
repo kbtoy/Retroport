@@ -31,6 +31,7 @@ import socket
 import subprocess
 import sys
 import time
+import tempfile
 import urllib.request
 import zipfile
 
@@ -172,10 +173,48 @@ def check(dest: str) -> None:
             except OSError:
                 if proc.poll() is not None:
                     break
-        raise SystemExit(f"the release's workbench did not answer:\n{proc.stdout.read().decode(errors='replace')}")
+        if proc.poll() is None:
+            proc.kill()
+        try:
+            output, _ = proc.communicate(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            output, _ = proc.communicate()
+        raise SystemExit(f"the release's workbench did not answer:\n{output.decode(errors='replace')}")
     finally:
-        proc.kill()
+        if proc.poll() is None:
+            proc.kill()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait()
         shutil.rmtree(home, ignore_errors=True)
+
+
+def promote_release(staged_dir: str, dest: str, staged_archive: str, archive: str) -> None:
+    """Promote a fully checked directory and ZIP, restoring the previous folder on failure."""
+    parent = os.path.dirname(os.path.abspath(dest))
+    backup = None
+    if os.path.exists(dest):
+        backup = tempfile.mkdtemp(prefix=".retroport-previous-", dir=parent)
+        os.rmdir(backup)
+        os.replace(dest, backup)
+
+    promoted = False
+    try:
+        os.replace(staged_dir, dest)
+        promoted = True
+        os.replace(staged_archive, archive)
+    except BaseException:
+        if promoted:
+            shutil.rmtree(dest, ignore_errors=True)
+        if backup and os.path.exists(backup):
+            os.replace(backup, dest)
+        raise
+    else:
+        if backup:
+            shutil.rmtree(backup, ignore_errors=True)
 
 
 def main() -> int:
@@ -185,43 +224,54 @@ def main() -> int:
     a = ap.parse_args()
     if os.name != "nt":
         raise SystemExit("the release is built on Windows (its launcher, its Python)")
+    os.makedirs(a.out, exist_ok=True)
     work = os.path.join(a.out, "work")
     os.makedirs(work, exist_ok=True)
     if a.launcher_only:
         launcher(os.path.join(REPO, f"{NAME}.exe"), work)
         return 0
+
     ver = version()
-    dest = os.path.join(a.out, NAME)
-    if os.path.exists(dest):
-        # moved aside whole first: a folder a running copy of the workbench holds open can't be, and a
-        # delete would take what it could and leave that copy half gone
-        old = dest + ".old"
-        shutil.rmtree(old, ignore_errors=True)
-        try:
-            os.rename(dest, old)
-        except OSError:
-            raise SystemExit(f"{dest} is in use - close the Retroport Workbench running from it, then build again")
-        shutil.rmtree(old, ignore_errors=True)
-    os.makedirs(dest)
-    say(f"Building {NAME} {ver} in {dest}")
-    say("runtime:")
-    runtime(os.path.join(dest, "runtime"), os.path.join(a.out, "cache"))
-    say("app:")
-    app(os.path.join(dest, "app"), ver)
-    notices(dest)
-    say("launcher:")
-    launcher(os.path.join(dest, f"{NAME}.exe"), work)
-    say("check:")
-    check(dest)
+    final_dest = os.path.join(a.out, NAME)
     archive = os.path.join(a.out, f"Retroport-Workbench-{ver}-win64.zip")
-    say(f"zip: {archive}")
-    with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
-        for d, _dirs, files in os.walk(dest):
-            for f in files:
-                full = os.path.join(d, f)
-                z.write(full, os.path.join(NAME, os.path.relpath(full, dest)))
-    say(f"  {os.path.getsize(archive):,} bytes")
-    return 0
+    stage_root = tempfile.mkdtemp(prefix=".retroport-build-", dir=a.out)
+    dest = os.path.join(stage_root, NAME)
+    staged_archive = None
+    try:
+        os.makedirs(dest)
+        say(f"Building {NAME} {ver} in a staging folder")
+        say("runtime:")
+        runtime(os.path.join(dest, "runtime"), os.path.join(a.out, "cache"))
+        say("app:")
+        app(os.path.join(dest, "app"), ver)
+        notices(dest)
+        say("launcher:")
+        launcher(os.path.join(dest, f"{NAME}.exe"), work)
+        say("check:")
+        check(dest)
+
+        fd, staged_archive = tempfile.mkstemp(prefix=".Retroport-Workbench-", suffix=".zip.part", dir=a.out)
+        os.close(fd)
+        say(f"zip: staging {archive}")
+        with zipfile.ZipFile(staged_archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
+            for folder, _dirs, files in os.walk(dest):
+                for filename in files:
+                    full = os.path.join(folder, filename)
+                    z.write(full, os.path.join(NAME, os.path.relpath(full, dest)))
+        with zipfile.ZipFile(staged_archive, "r") as z:
+            bad_member = z.testzip()
+        if bad_member:
+            raise SystemExit(f"release ZIP verification failed at {bad_member}")
+        say(f"  {os.path.getsize(staged_archive):,} bytes")
+        promote_release(dest, final_dest, staged_archive, archive)
+        staged_archive = None
+        say(f"  promoted checked release to {final_dest}")
+        say(f"  archive: {archive}")
+        return 0
+    finally:
+        shutil.rmtree(stage_root, ignore_errors=True)
+        if staged_archive and os.path.exists(staged_archive):
+            os.remove(staged_archive)
 
 
 if __name__ == "__main__":

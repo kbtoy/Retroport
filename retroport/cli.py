@@ -7,6 +7,9 @@
     retroport check <md20> [--json]                  WotLK render-blocker diagnostics on converted output
     retroport bake <md20> --slot N=path [--json]     bake in-game texture paths into type-0 slots
     retroport repair <md20> --source-m2 <m2>         restore data MultiConverter overwrote at 0x130
+    retroport extract-client-dbc --client --out     extract mount + spell DBCs from a 3.3.5a client
+    retroport extract-spell-dbc --client --out      extract Spell.dbc + SpellIcon.dbc only
+    retroport register-spell --dbc-dir --out ...    clone a WotLK mount spell + icon
     retroport register --dbc-dir --out --path        add CreatureModelData/DisplayInfo rows + SQL
     retroport register-item --dbc-dir --out ...      add an ItemDisplayInfo row (+ Item.dbc repoint) + SQL
     retroport textures <blp|dir>... --out --target   resize armor/object textures for 3.3.5
@@ -520,6 +523,43 @@ def repair(
     console.print(f"[green]Repaired[/] {', '.join(repaired)} -> {out_path}")
 
 
+@app.command("extract-client-dbc")
+def extract_client_dbc(
+    client: str = typer.Option(..., "--client", help="WoW 3.3.5a folder containing Data/ and Wow.exe."),
+    out: str = typer.Option(..., "--out", help="Separate folder for extracted DBCs."),
+    spells: bool = typer.Option(True, "--spells/--no-spells", help="Also extract Spell.dbc and SpellIcon.dbc (default: yes)."),
+) -> None:
+    """Extract the WotLK mount DBCs and, by default, Spell.dbc + SpellIcon.dbc."""
+    from .client_tables import extract_client_tables
+    try:
+        result = extract_client_tables(client, out, include_spells=spells)
+    except (OSError, ValueError) as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(code=2)
+    console.print(f"[green]Extracted {len(result['files'])} DBC files[/] -> {result['output_dir']}")
+    for name, info in result["tables"].items():
+        console.print(f"  {name}: {info['records']:,} rows, {info['fields']} fields [dim]({info['source_archive']})[/]")
+    console.print(f"  manifest: {result['manifest']}")
+
+
+@app.command("extract-spell-dbc")
+def extract_spell_dbc(
+    client: str = typer.Option(..., "--client", help="WoW 3.3.5a folder containing Data/ and Wow.exe."),
+    out: str = typer.Option(..., "--out", help="Separate folder for Spell.dbc and SpellIcon.dbc."),
+) -> None:
+    """Extract the complete Spell.dbc and SpellIcon.dbc tables from the client."""
+    from .client_tables import extract_client_tables
+    try:
+        result = extract_client_tables(client, out, only_spells=True)
+    except (OSError, ValueError) as exc:
+        console.print(f"[red]{exc}[/]")
+        raise typer.Exit(code=2)
+    console.print(f"[green]Extracted Spell tables[/] -> {result['output_dir']}")
+    for name, info in result["tables"].items():
+        console.print(f"  {name}: {info['records']:,} rows, {info['fields']} fields [dim]({info['source_archive']})[/]")
+    console.print(f"  manifest: {result['manifest']}")
+
+
 @app.command()
 def register(
     dbc_dir: str = typer.Option(..., "--dbc-dir", help="Folder with the extracted 3.3.5a CreatureModelData/DisplayInfo.dbc."),
@@ -565,6 +605,101 @@ def register(
     console.print(f"  {r.model_dbc}\n  {r.display_dbc}")
     console.print("[dim]Put BOTH DBCs in the client patch (DBFilesClient\\) AND the server's dbc\\ folder.[/]\n")
     console.print(r.sql, markup=False, highlight=False)
+
+
+@app.command("register-spell")
+def register_spell_command(
+    dbc_dir: str = typer.Option(..., "--dbc-dir", help="Folder containing the extracted 3.3.5a Spell.dbc and SpellIcon.dbc."),
+    out: str = typer.Option(..., "--out", help="Separate output folder for the patched spell DBCs."),
+    dbd: str = typer.Option(..., "--dbd", help="WoWDBDefs definitions folder for the 3.3.5a layouts."),
+    template_spell_id: int = typer.Option(..., "--template-spell-id", help="Existing WotLK mount spell whose effect/behavior will be cloned."),
+    name: str = typer.Option(..., "--name", help="Name for the new spell."),
+    icon: str = typer.Option(..., "--icon", help="Bare SpellIcon texture name (without path; .blp optional)."),
+    spell_id: int = typer.Option(0, "--spell-id", help="New spell ID (0 = next free ID)."),
+    description: str = typer.Option("", "--description", help="Optional localized tooltip/description."),
+    creature_entry: int = typer.Option(0, "--creature-entry", help="Bind the cloned SPELL_AURA_MOUNTED effect to this creature_template entry."),
+    json_out: bool = typer.Option(False, "--json", help="Emit the result as JSON."),
+) -> None:
+    """Create a WotLK spell by cloning a mount spell template and assigning a new icon."""
+    from .spelldbc import register_spell
+    try:
+        result = register_spell(
+            dbc_dir, out, dbd, template_spell_id=template_spell_id, name=name, icon=icon,
+            spell_id=spell_id or None, description=description, creature_entry=creature_entry or None,
+        )
+    except (OSError, ValueError) as exc:
+        if json_out:
+            _emit_json("register-spell", False, None, str(exc))
+        else:
+            console.print(f"[red]{exc}[/]")
+        raise typer.Exit(code=2)
+    if json_out:
+        print(json.dumps({"ok": True, "command": "register-spell", "error": None, "result": result}, indent=2))
+        raise typer.Exit(code=0)
+    console.print(f"[green]Spell {result['spell_id']}[/] cloned from {result['template_spell_id']}")
+    console.print(f"  SpellIcon {result['icon_id']}: {result['icon']}")
+    console.print(f"  {result['spell_dbc']}\n  {result['spell_icon_dbc']}")
+    console.print("[dim]Pack BOTH DBCs into the client patch's DBFilesClient folder and copy them to the server dbc folder.[/]")
+
+
+@app.command("mount")
+def mount_cmd(
+    client: str = typer.Option(..., "--client", help="WoW 3.3.5a client folder containing Data/."),
+    model: str = typer.Option(..., "--model", help="Modern creature mount .m2 file from your extraction."),
+    out: str = typer.Option(..., "--out", help="New output folder for the complete mount package."),
+    path: str = typer.Option(..., "--path", help="In-game path, e.g. Creature/Mounts/custom_mount.m2."),
+    scale: float = typer.Option(1.0, "--scale", help="Creature model scale."),
+    listfile: str = typer.Option("", "--listfile", help="Optional community listfile.csv for resolving external assets."),
+    dbd: str = typer.Option("", "--dbd", help="WoWDBDefs definitions folder (only for optional mount spell creation)."),
+    template_spell_id: int = typer.Option(0, "--template-spell-id", help="Optional existing 3.3.5a mount spell to clone."),
+    mount_entry: int = typer.Option(0, "--mount-entry", help="Creature template entry for the new mounted aura; also added to --entries when omitted."),
+    spell_name: str = typer.Option("", "--spell-name", help="Name for the optional new mount spell."),
+    spell_icon: str = typer.Option("", "--spell-icon", help="Bare SpellIcon texture name for the optional spell."),
+    spell_description: str = typer.Option("", "--spell-description", help="Optional mount spell tooltip."),
+    spell_id: int = typer.Option(0, "--spell-id", help="Optional fixed spell ID (0 = next free)."),
+    item_entry: int = typer.Option(0, "--item-entry", help="Optional existing item_template entry to link to the generated mount spell."),
+    item_spell_slot: int = typer.Option(1, "--item-spell-slot", help="Item spell slot 1-5; SQL only fills it if empty."),
+    texvar: str = typer.Option("", "--texvar", help="Optional three bare DBC texture variation names, comma-separated."),
+    geoset: int = typer.Option(0, "--geoset", help="CreatureGeosetData value."),
+    entries: str = typer.Option("", "--entries", help="Optional creature_template_model CreatureIDs, comma-separated."),
+    search: str = typer.Option("", "--search", help="Optional creature name for the SQL safety/search comment."),
+    display_floor: int = typer.Option(0, "--display-floor", help="First DisplayID to try (0 = max+1)."),
+    model_floor: int = typer.Option(0, "--model-floor", help="First CreatureModelData ID to try (0 = max+1)."),
+    json_out: bool = typer.Option(False, "--json", help="Emit the result as JSON."),
+) -> None:
+    """Convert a modern mount M2/SKIN set, register creature DBC rows, and prepare client/server files + SQL.
+
+    Textures are intentionally left for TXIS; no BLP conversion or copy is performed.
+    """
+    from .mounts import build_mount
+    tv = [t.strip() for t in texvar.split(",")] if texvar else []
+    tv = tuple((tv + ["", "", ""])[:3])
+    try:
+        result = build_mount(
+            client_dir=client, model_path=model, out_dir=out, ingame_path=path,
+            scale=scale, listfile_path=listfile or None, texture_variations=tv,
+            geoset_data=geoset, creature_entries=(entries or (str(mount_entry) if mount_entry else "")), search_term=search,
+            dbd_dir=dbd or None, template_spell_id=template_spell_id or None,
+            mount_creature_entry=mount_entry or None, spell_name=spell_name, spell_icon=spell_icon,
+            spell_description=spell_description, spell_id=spell_id or None,
+            mount_item_entry=item_entry or None, item_spell_slot=item_spell_slot,
+            display_floor=display_floor or None, modeldata_floor=model_floor or None,
+            on_log=lambda message: console.print(message, markup=False, highlight=False),
+        )
+    except (OSError, ValueError) as exc:
+        if json_out:
+            _emit_json("mount", False, None, str(exc))
+        else:
+            console.print(f"[red]{exc}[/]")
+        raise typer.Exit(code=2)
+    if json_out:
+        _emit_json("mount", True, result)
+        raise typer.Exit(code=0)
+    console.print(f"[green]Mount package ready[/]: DisplayID {result['display_id']} -> ModelData {result['modeldata_id']}")
+    console.print(f"  {result['output_dir']}")
+    console.print(f"  SQL: {result['sql_path']}")
+    console.print(f"  Install: {result['install_path']}")
+    console.print(f"  TXIS texture report: {result['texture_report']}")
 
 
 @app.command("register-item")

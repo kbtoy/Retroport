@@ -433,3 +433,21 @@ canvas.viewer:active { cursor: grabbing; }
 
 .top .pill { margin-left: auto; }
 .pv-pick[hidden] { display: none; }
+
+
+/* creature mount builder */
+.mount-panel { max-width: 1100px; }
+.mount-form { display: grid; gap: 14px; }
+.mount-form label { display: grid; gap: 6px; color: var(--text); font-weight: 600; }
+.mount-form input {
+  width: 100%; min-width: 0; background: var(--panel-2); border: 1px solid var(--line);
+  border-radius: 6px; padding: 9px 10px; color: var(--text); font-weight: 400;
+}
+.mount-field { display: flex; gap: 8px; }
+.mount-field input { flex: 1; }
+.mount-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.mount-note { color: var(--muted); border-left: 3px solid var(--gold-dim); padding: 8px 12px; background: var(--panel-2); }
+.mount-result { margin-top: 18px; }
+.mount-result pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; background: #0b0d11; border: 1px solid var(--line); border-radius: 6px; }
+.mount-result .mount-error { color: var(--bad); }
+@media (max-width: 760px) { .mount-row { grid-template-columns: 1fr; } .mount-field { flex-wrap: wrap; } }

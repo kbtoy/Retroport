@@ -16,6 +16,7 @@ import io
 import os
 import shutil
 import threading
+import tempfile
 import zipfile
 
 from . import wago
@@ -57,21 +58,46 @@ def fetch(data_dir: str, name: str, say=print, get=wago.http_get) -> str:
             return entry(data_dir, name)
         url = f"https://codeload.github.com/{p['repo']}/zip/{p['ref']}"
         say(f"Getting {p['label']} from github.com/{p['repo']} ({p['ref'][:7]})")
-        tmp = os.path.join(data_dir, "deps", f"{name}.zip")
-        get(url, tmp)
-        dest, part = folder(data_dir, name), folder(data_dir, name) + ".part"
-        shutil.rmtree(part, ignore_errors=True)
-        with open(tmp, "rb") as fh:
-            unpack(fh.read(), part)
-        with open(os.path.join(part, ".retroport-ref"), "w", encoding="utf-8") as fh:
-            fh.write(p["ref"])
-        shutil.rmtree(dest, ignore_errors=True)
-        os.replace(part, dest)
-        os.remove(tmp)
-        if not have(data_dir, name):
-            raise RuntimeError(f"{p['label']}: the download has no {p['entry']}")
-        say(f"   {p['label']} is in {dest}")
-        return entry(data_dir, name)
+        deps_dir = os.path.join(data_dir, "deps")
+        os.makedirs(deps_dir, exist_ok=True)
+        fd, tmp = tempfile.mkstemp(prefix=f".{name}-", suffix=".zip.part", dir=deps_dir)
+        os.close(fd)
+        part_root = tempfile.mkdtemp(prefix=f".{name}-stage-", dir=deps_dir)
+        part = os.path.join(part_root, name)
+        dest = folder(data_dir, name)
+        backup = None
+        try:
+            get(url, tmp)
+            with open(tmp, "rb") as archive_file:
+                unpack(archive_file.read(), part)
+            with open(os.path.join(part, ".retroport-ref"), "w", encoding="utf-8") as fh:
+                fh.write(p["ref"])
+            staged_entry = os.path.join(part, p["entry"])
+            if not os.path.isfile(staged_entry):
+                raise RuntimeError(f"{p['label']}: the download has no {p['entry']}; existing copy was kept")
+
+            # Keep the previous pinned dependency until the staged archive is complete and checked.
+            if os.path.exists(dest):
+                backup = tempfile.mkdtemp(prefix=f".{name}-previous-", dir=deps_dir)
+                os.rmdir(backup)
+                os.replace(dest, backup)
+            try:
+                os.replace(part, dest)
+            except BaseException:
+                if backup and os.path.exists(backup):
+                    os.replace(backup, dest)
+                raise
+            else:
+                if backup:
+                    shutil.rmtree(backup, ignore_errors=True)
+            if not have(data_dir, name):
+                raise RuntimeError(f"{p['label']}: installed copy failed verification")
+            say(f"   {p['label']} is in {dest}")
+            return entry(data_dir, name)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+            shutil.rmtree(part_root, ignore_errors=True)
 
 
 def unpack(data: bytes, dest: str) -> None:

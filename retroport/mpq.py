@@ -22,7 +22,9 @@ from __future__ import annotations
 
 import bz2
 import os
+import shutil
 import struct
+import tempfile
 import zlib
 
 
@@ -245,10 +247,33 @@ def write_archive(path: str, files: dict[str, bytes], slots: int = 0) -> None:
 
 
 def add_files(path: str, files: dict[str, bytes]) -> None:
-    """Put ``files`` into an existing MPQ v1 archive, in place: each is written (stored) after the
-    archive's data - a name it already holds now points at the new copy - its ``(listfile)`` names
-    them, and new hash and block tables follow, the header changed last (until then the archive is
-    the one it was)."""
+    """Add files without risking the original archive: edit and verify a same-volume copy first."""
+    if not files:
+        return
+    if os.path.islink(path) or not os.path.isfile(path):
+        raise MPQError(f"{path}: expected an existing regular MPQ file")
+    folder = os.path.dirname(os.path.abspath(path))
+    fd, staged = tempfile.mkstemp(prefix=".mpq-update-", suffix=".part", dir=folder)
+    os.close(fd)
+    try:
+        shutil.copy2(path, staged)
+        _add_files_in_place(staged, files)
+        check = MPQ(staged)
+        try:
+            for name, expected in files.items():
+                actual = check.read(name)
+                if actual != expected:
+                    raise MPQError(f"{path}:{name}: verification failed after archive update")
+        finally:
+            check.close()
+        os.replace(staged, path)
+    finally:
+        if os.path.exists(staged):
+            os.remove(staged)
+
+
+def _add_files_in_place(path: str, files: dict[str, bytes]) -> None:
+    """Edit a private working copy. The public ``add_files`` wrapper commits it only after verification."""
     base = 0
     with open(path, "r+b") as fh:
         size = os.path.getsize(path)
