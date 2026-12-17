@@ -657,6 +657,8 @@ def mount_cmd(
     spell_icon: str = typer.Option("", "--spell-icon", help="Bare SpellIcon texture name for the optional spell."),
     spell_description: str = typer.Option("", "--spell-description", help="Optional mount spell tooltip."),
     spell_id: int = typer.Option(0, "--spell-id", help="Optional fixed spell ID (0 = next free)."),
+    item_entry: int = typer.Option(0, "--item-entry", help="Optional existing item_template entry to link to the generated mount spell."),
+    item_spell_slot: int = typer.Option(1, "--item-spell-slot", help="Item spell slot 1-5; SQL only fills it if empty."),
     texvar: str = typer.Option("", "--texvar", help="Optional three bare DBC texture variation names, comma-separated."),
     geoset: int = typer.Option(0, "--geoset", help="CreatureGeosetData value."),
     entries: str = typer.Option("", "--entries", help="Optional creature_template_model CreatureIDs, comma-separated."),
@@ -680,6 +682,7 @@ def mount_cmd(
             dbd_dir=dbd or None, template_spell_id=template_spell_id or None,
             mount_creature_entry=mount_entry or None, spell_name=spell_name, spell_icon=spell_icon,
             spell_description=spell_description, spell_id=spell_id or None,
+            mount_item_entry=item_entry or None, item_spell_slot=item_spell_slot,
             display_floor=display_floor or None, modeldata_floor=model_floor or None,
             on_log=lambda message: console.print(message, markup=False, highlight=False),
         )
