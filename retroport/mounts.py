@@ -1,0 +1,225 @@
+"""End-to-end backport of one modern creature/mount model to WotLK 3.3.5a.
+
+The source client is read-only. The build converts the M2 and its companion
+SKIN/animation files, extracts the effective 3.3.5a creature DBCs, registers
+the new model/display rows, and emits a ready-to-review package plus SQL.
+
+Textures are deliberately not converted, baked, or copied: users prepare
+texture assets separately with TXIS and can fill the DBC texture variations
+with bare names when registering.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import tempfile
+from pathlib import Path
+
+from .client_tables import extract_client_tables
+from .dbc import ingame_model_path, register_creature_model
+from .formats.md20 import read_bounds, read_texture_slots
+from .formats.verify import m2_data_block
+from .pipeline import Pipeline, PipelineConfig
+
+
+class MountBuildError(ValueError):
+    """A mount package could not be built safely or completely."""
+
+
+def _inside(path: Path, root: Path) -> bool:
+    try:
+        return os.path.commonpath((str(path), str(root))) == str(root)
+    except ValueError:
+        return False
+
+
+def _copy_verified(source: Path, destination: Path) -> None:
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(source, destination)
+    if destination.read_bytes() != source.read_bytes():
+        raise MountBuildError(f"copy verification failed: {source.name}")
+
+
+def build_mount(
+    *,
+    client_dir: str,
+    model_path: str,
+    out_dir: str,
+    ingame_path: str,
+    scale: float = 1.0,
+    display_floor: int | None = None,
+    modeldata_floor: int | None = None,
+    texture_variations: tuple[str, str, str] = ("", "", ""),
+    geoset_data: int = 0,
+    creature_entries: str = "",
+    search_term: str = "",
+    listfile_path: str | None = None,
+    on_log=None,
+) -> dict:
+    """Build a complete mount-model package without modifying source files.
+
+    Output must be a new directory. The package contains:
+      client/patch-9.MPQ/Creature/...       converted M2 + SKIN/ANIM companions
+      client/patch-9.MPQ/DBFilesClient/    client DBCs
+      server/dbc/                          same DBCs for the server
+      sql/mount.sql                        creature_model_info + optional repoint SQL
+      TXIS_TEXTURES.txt                    texture-slot inventory and manual TXIS note
+      INSTALL.txt                          installation instructions
+      mount-manifest.json                  IDs, source hashes, and output inventory
+    """
+    log = on_log or (lambda _message: None)
+    client = Path(client_dir).expanduser().resolve()
+    model = Path(model_path).expanduser().resolve()
+    output = Path(out_dir).expanduser().resolve()
+    if not client.is_dir() or not (client / "Data").is_dir():
+        raise MountBuildError("client_dir must be a 3.3.5a client folder containing Data/")
+    if not model.is_file() or model.suffix.lower() != ".m2":
+        raise MountBuildError("model_path must be an existing .m2 file")
+    if output.exists():
+        if not output.is_dir() or any(output.iterdir()):
+            raise MountBuildError("output folder must not exist or must be empty; existing files are never overwritten")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    if _inside(output, client) or _inside(output, model.parent):
+        raise MountBuildError("output folder must be outside both the WoW client and source model folder")
+    if not 0.01 <= float(scale) <= 100.0:
+        raise MountBuildError("scale must be between 0.01 and 100")
+    game_path = ingame_model_path(ingame_path)
+    if Path(game_path.replace("\\\\", "/")).name.casefold() != model.name.casefold():
+        raise MountBuildError("the in-game model path must end with the selected M2 filename")
+
+    parent = output.parent
+    stage = Path(tempfile.mkdtemp(prefix=".retroport-mount-", dir=str(parent)))
+    try:
+        work = stage / "_work"
+        converted = work / "converted"
+        extracted = work / "source-dbc"
+        log("Extracting the effective 3.3.5a creature DBCs from the client...")
+        extraction = extract_client_tables(str(client), str(extracted), include_spells=False)
+        log("Converting the M2 and its companion SKIN/animation files...")
+        cfg = PipelineConfig(
+            model=str(model),
+            out_dir=str(converted),
+            source=str(model.parent),
+            tools={"listfile": listfile_path} if listfile_path else {},
+            do_reinline=True,
+            do_convert=True,
+            do_fixup=True,
+            do_check=True,
+            do_polyreduce=False,
+            do_txid_remove=False,
+            do_texbake=False,
+            engine="wotlkconv",
+        )
+        result = Pipeline(cfg, on_log=log).run()
+        if not result.ok or not result.output_m2 or not os.path.isfile(result.output_m2):
+            details = "; ".join(f"{s.name}: {s.detail}" for s in result.stages if not s.ok)
+            raise MountBuildError("model conversion/compatibility checks failed" + (f": {details}" if details else ""))
+        converted_m2 = Path(result.output_m2)
+        if converted_m2.read_bytes()[:4] != b"MD20":
+            raise MountBuildError("converted output is not a WotLK MD20 model")
+        block = m2_data_block(converted_m2.read_bytes())
+        bounds = read_bounds(block)
+        slots = read_texture_slots(block)
+
+        log("Registering CreatureModelData and CreatureDisplayInfo...")
+        server_dbc = stage / "server" / "dbc"
+        registration = register_creature_model(
+            str(extracted), str(server_dbc), game_path, float(scale),
+            display_floor=display_floor,
+            modeldata_floor=modeldata_floor,
+            texture_variations=texture_variations,
+            geoset_data=geoset_data,
+            bounds=bounds,
+            creature_entries=creature_entries,
+            search_term=search_term,
+        )
+        client_patch = stage / "client" / "patch-9.MPQ"
+        creature_root = client_patch / Path(game_path.replace("\\\\", "/")).parent
+        creature_root.mkdir(parents=True, exist_ok=True)
+        outputs = []
+        for source in sorted(converted.iterdir()):
+            if source.is_file() and source.suffix.lower() in (".m2", ".skin", ".anim"):
+                dest = creature_root / source.name
+                _copy_verified(source, dest)
+                outputs.append(str(dest.relative_to(stage)).replace("\\\\", "/"))
+        if not any(Path(p).suffix.lower() == ".m2" for p in outputs):
+            raise MountBuildError("converted M2 was not included in the package")
+        client_dbc = client_patch / "DBFilesClient"
+        client_dbc.mkdir(parents=True, exist_ok=True)
+        for name in ("CreatureModelData.dbc", "CreatureDisplayInfo.dbc"):
+            _copy_verified(server_dbc / name, client_dbc / name)
+
+        sql_dir = stage / "sql"
+        sql_dir.mkdir()
+        (sql_dir / "mount.sql").write_text(registration.sql + "\\n", encoding="utf-8")
+        texture_lines = [
+            "Retroport - texture slots for TXIS",
+            "=================================",
+            "No BLP files were converted, baked, renamed, or copied by this build.",
+            "Prepare the required textures yourself with TXIS, then put them in the client patch.",
+            "If CreatureDisplayInfo texture variations are needed, use bare texture names in the DBC registration.",
+            "",
+        ]
+        texture_lines.extend(
+            f"slot {slot.index}: type={slot.type} flags=0x{slot.flags:08X} name={slot.name or '(empty / FileDataID-backed)'}"
+            for slot in slots
+        )
+        (stage / "TXIS_TEXTURES.txt").write_text("\\n".join(texture_lines) + "\\n", encoding="utf-8")
+        install = [
+            "RETROPORT - CUSTOM CREATURE MOUNT",
+            "=================================",
+            "",
+            "1. Close the game and back up your client and server DBC folder.",
+            "2. Copy the contents of client/patch-9.MPQ/ into your client patch.",
+            "   WarcraftXL can load an open folder patch named patch-9.MPQ. For a stock MPQ-only client,",
+            "   pack that folder's contents into a patch archive with your MPQ tool.",
+            "3. Copy server/dbc/CreatureModelData.dbc and CreatureDisplayInfo.dbc into the server's dbc folder.",
+            "4. Review sql/mount.sql and execute it against the AzerothCore world database.",
+            "5. Prepare any required BLP textures separately with TXIS; see TXIS_TEXTURES.txt.",
+            "",
+            f"Creature DisplayID: {registration.display_id}",
+            f"Creature ModelData ID: {registration.model_id}",
+            f"Model path: {registration.model_name}",
+            "",
+            "The original client, source M2, and source DBC files were not modified.",
+        ]
+        (stage / "INSTALL.txt").write_text("\\n".join(install) + "\\n", encoding="utf-8")
+        manifest = {
+            "format": "Retroport mount package",
+            "source_model": str(model),
+            "source_model_size": model.stat().st_size,
+            "client": str(client),
+            "model_path": registration.model_name,
+            "display_id": registration.display_id,
+            "modeldata_id": registration.model_id,
+            "scale": float(scale),
+            "texture_slots": [slot.__dict__ for slot in slots],
+            "extracted_dbc": extraction["tables"],
+            "converted_files": outputs,
+            "texture_policy": "manual TXIS; no BLP conversion/copy",
+            "stages": [{"name": s.name, "ok": s.ok, "detail": s.detail, "skipped": s.skipped}
+                       for s in result.stages],
+        }
+        (stage / "mount-manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+        shutil.rmtree(work, ignore_errors=True)
+        if output.exists():
+            if any(output.iterdir()):
+                raise MountBuildError("output folder became non-empty during build; refusing to replace it")
+            output.rmdir()
+        os.replace(stage, output)
+        log(f"Mount package ready: DisplayID {registration.display_id}, ModelData {registration.model_id}")
+        return {
+            "output_dir": str(output),
+            "display_id": registration.display_id,
+            "modeldata_id": registration.model_id,
+            "model_path": registration.model_name,
+            "sql_path": str(output / "sql" / "mount.sql"),
+            "install_path": str(output / "INSTALL.txt"),
+            "texture_report": str(output / "TXIS_TEXTURES.txt"),
+            "files": outputs,
+            "stages": manifest["stages"],
+        }
+    except Exception:
+        shutil.rmtree(stage, ignore_errors=True)
+        raise
