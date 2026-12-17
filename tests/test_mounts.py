@@ -146,3 +146,31 @@ def test_build_mount_refuses_output_inside_client_without_creating_anything(monk
             ingame_path="Creature/Mounts/mount.m2",
         )
     assert not (client / "generated").exists()
+
+
+def test_build_mount_links_existing_item_only_when_selected_spell_slot_is_empty(monkeypatch, tmp_path):
+    client, model = _setup(monkeypatch, tmp_path)
+    dbd = tmp_path / "definitions"
+    dbd.mkdir()
+    def register_spell(_dbc, out, _dbd, **kwargs):
+        folder = Path(out)
+        (folder / "Spell.dbc").write_bytes(b"SPELLDBC")
+        (folder / "SpellIcon.dbc").write_bytes(b"SPELLICONDBC")
+        return {"spell_id": 99001, "icon_id": 99002, "icon": "Ability_Mount_Custom",
+                "creature_entry": kwargs["creature_entry"], "spell_dbc": str(folder / "Spell.dbc"),
+                "spell_icon_dbc": str(folder / "SpellIcon.dbc")}
+    monkeypatch.setattr("retroport.spelldbc.register_spell", register_spell, raising=False)
+    output = tmp_path / "package-with-item"
+    result = mounts.build_mount(
+        client_dir=str(client), model_path=str(model), out_dir=str(output),
+        ingame_path="Creature/Mounts/mount.m2", dbd_dir=str(dbd),
+        template_spell_id=12345, mount_creature_entry=555,
+        spell_name="Custom Mount", spell_icon="Ability_Mount_Custom",
+        mount_item_entry=98765, item_spell_slot=2,
+    )
+    sql = Path(result["sql_path"]).read_text()
+    assert "UPDATE `item_template` SET `spellid_2` = 99001" in sql
+    assert "`spelltrigger_2` = 0" in sql
+    assert "AND `spellid_2` = 0" in sql
+    assert result["mount_item_entry"] == 98765
+    assert result["item_spell_slot"] == 2
