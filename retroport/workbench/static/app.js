@@ -1180,6 +1180,8 @@ async function buildMount() {
     spell_name: $("#mount-spell-name").value.trim(),
     spell_icon: $("#mount-spell-icon").value.trim(),
     spell_description: $("#mount-spell-description").value.trim(),
+    item_entry: Number($("#mount-item-entry").value || 0),
+    item_spell_slot: Number($("#mount-item-slot").value || 1),
   };
   button.disabled = true;
   button.textContent = "Building…";
@@ -1190,6 +1192,7 @@ async function buildMount() {
       el("h3", {}, "Mount package ready"),
       el("p", {}, `DisplayID ${r.display_id} · CreatureModelData ID ${r.modeldata_id}`),
       ...(r.spell ? [el("p", {}, `Mount spell ID ${r.spell.spell_id} · Creature entry ${r.spell.creature_entry} · SpellIcon ${r.spell.icon_id}`)] : []),
+      ...(r.mount_item_entry ? [el("p", {}, `Linked to item entry ${r.mount_item_entry}, spell slot ${r.item_spell_slot} (only if empty)`)] : []),
       el("p", {class: "muted"}, r.model_path),
       el("p", {}, `Package: ${r.output_dir}`),
       el("p", {}, `Install instructions: ${r.install_path}`),
