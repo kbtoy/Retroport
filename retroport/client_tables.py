@@ -10,7 +10,9 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import struct
+import tempfile
 from pathlib import Path
 
 from .dbc import DBCError, RawDBC
@@ -57,6 +59,52 @@ def _validate_wdbc(data: bytes, name: str, expected_fields: int | None = None) -
     }
 
 
+def _write_staged(path: Path, data: bytes) -> None:
+    """Write and verify one staged file before any destination is replaced."""
+    with open(path, "wb") as stream:
+        stream.write(data)
+        stream.flush()
+        os.fsync(stream.fileno())
+    if path.read_bytes() != data:
+        raise DBCError(f"{path.name}: verification failed after staging")
+
+
+def _commit_output_set(output: Path, staged: Path, names: list[str]) -> None:
+    """Replace a related DBC/manifest set, rolling back if any replacement fails.
+
+    The staging directory is created beside the destination, so os.replace stays
+    on the same volume. Existing outputs are copied aside before the first replace.
+    """
+    backup = staged.parent / "backup"
+    backup.mkdir()
+    for name in names:
+        destination = output / name
+        if destination.exists():
+            shutil.copy2(destination, backup / name)
+
+    committed: list[str] = []
+    try:
+        for name in names:
+            os.replace(staged / name, output / name)
+            committed.append(name)
+    except OSError as exc:
+        rollback_errors = []
+        for name in reversed(committed):
+            destination = output / name
+            previous = backup / name
+            try:
+                if previous.exists():
+                    os.replace(previous, destination)
+                else:
+                    destination.unlink(missing_ok=True)
+            except OSError as rollback_exc:
+                rollback_errors.append(f"{name}: {rollback_exc}")
+        detail = f"could not commit extracted DBC set: {exc}"
+        if rollback_errors:
+            detail += "; rollback also failed for " + ", ".join(rollback_errors)
+        raise DBCError(detail) from exc
+
+
 def extract_client_tables(
     client_dir: str,
     out_dir: str,
@@ -67,7 +115,8 @@ def extract_client_tables(
     """Extract effective mount and spell DBCs from a WotLK 3.3.5a client.
 
     Existing client files are never modified. All requested archives are read
-    and validated before any output is written, avoiding a half-extracted set.
+    and validated before output is written. Output files are staged and committed
+    as a set; if a replacement fails, the previous output set is restored.
     """
     client = Path(client_dir).expanduser().resolve()
     output = Path(out_dir).expanduser().resolve()
@@ -111,44 +160,29 @@ def extract_client_tables(
         "client": str(client),
         "tables": {},
     }
-    written = []
     for name, (data, source, info) in pending.items():
-        destination = output / name
-        temporary = destination.with_name(destination.name + ".part")
-        try:
-            with open(temporary, "wb") as stream:
-                stream.write(data)
-                stream.flush()
-                os.fsync(stream.fileno())
-            if temporary.read_bytes() != data:
-                raise DBCError(f"{name}: verification failed after writing")
-            os.replace(temporary, destination)
-        finally:
-            try:
-                temporary.unlink()
-            except FileNotFoundError:
-                pass
         manifest["tables"][name] = {
-            "path": str(destination),
+            "path": str(output / name),
             "source_archive": source,
             **info,
         }
-        written.append(str(destination))
 
-    manifest_path = output / "client-dbc-manifest.json"
-    manifest_tmp = manifest_path.with_name(manifest_path.name + ".part")
+    stage_root = Path(tempfile.mkdtemp(prefix=".retroport-dbc-", dir=str(output.parent)))
+    staged = stage_root / "payload"
+    staged.mkdir()
+    names = list(pending) + ["client-dbc-manifest.json"]
     try:
-        manifest_tmp.write_text(json.dumps(manifest, indent=2), encoding="utf-8")
-        os.replace(manifest_tmp, manifest_path)
+        for name, (data, _source, _info) in pending.items():
+            _write_staged(staged / name, data)
+        manifest_data = json.dumps(manifest, indent=2).encode("utf-8")
+        _write_staged(staged / "client-dbc-manifest.json", manifest_data)
+        _commit_output_set(output, staged, names)
     finally:
-        try:
-            manifest_tmp.unlink()
-        except FileNotFoundError:
-            pass
+        shutil.rmtree(stage_root, ignore_errors=True)
 
     return {
         "output_dir": str(output),
-        "manifest": str(manifest_path),
-        "files": written,
+        "manifest": str(output / "client-dbc-manifest.json"),
+        "files": [str(output / name) for name in pending],
         "tables": manifest["tables"],
     }
