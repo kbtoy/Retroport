@@ -10,6 +10,7 @@ with bare names when registering.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -265,6 +266,7 @@ def build_mount(
             "format": "Retroport mount package",
             "source_model": str(model),
             "source_model_size": model.stat().st_size,
+            "source_model_sha256": hashlib.sha256(model.read_bytes()).hexdigest(),
             "client": str(client),
             "model_path": registration.model_name,
             "display_id": registration.display_id,
