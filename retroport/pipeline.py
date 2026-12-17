@@ -62,7 +62,7 @@ class PipelineConfig:
     expected_skins: int | None = None   # set nViews to this if given
     multiconverter_args: list[str] = field(default_factory=list)   # just the path by default; add -fixhelm etc. if needed
     fix_combiner: bool = True            # clear a combiner-combos table WotLK can't use (black-mesh fix)
-    do_texbake: bool = True              # bake listfile paths into empty type-0 texture slots
+    do_texbake: bool = False             # opt-in only; textures are normally handled separately (e.g. TXIS)
     texture_paths: dict[int, str] = field(default_factory=dict)   # explicit slot -> in-game .blp path (wins)
     engine: str = "wotlkconv"            # "wotlkconv" (native) or "multiconverter" (exe)
     engine_options: dict = field(default_factory=dict)   # wotlkconv Options fields, e.g. {"strip_particles": True}
@@ -241,8 +241,9 @@ class Pipeline:
         if cfg.do_convert and not native:
             exe = cfg.tools.get("multiconverter")
             if not exe:
-                res.add(StageResult("convert", False, "no MultiConverter path set", skipped=True))
-                self._log("Convert: SKIPPED (set MultiConverter in Settings)")
+                res.add(StageResult("convert", False, "no MultiConverter path set"))
+                self._log("Convert: FAILED (set MultiConverter in Settings); dependent stages will not run.")
+                return res
             else:
                 self._log("Convert: running MultiConverter (MD21->MD20)...")
                 self._progress(50)
