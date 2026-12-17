@@ -225,8 +225,10 @@ icon texture is also placed manually at `Interface/Icons/<icon>.blp`.
 No DB2 reader or WarcraftXL DB2 extension is needed. Model-only builds need
 neither WoWDBDefs nor a spell DBC; the optional spell-cloning step needs the
 WoWDBDefs `definitions` folder to interpret the 3.3.5a `Spell.dbc` layout.
-This creates the spell DBC row, not an `item_template` item or custom core
-script; connect the generated spell ID to the item or script that should cast it.
+When `--item-entry` is supplied, the SQL also links the spell to that existing
+`item_template` row as an on-use spell (`spelltrigger_N = 0`). It only updates
+the chosen slot when `spellid_N = 0`, so an occupied slot is never overwritten.
+The item row itself must already exist. This does not create a custom core script.
 
 ### Items (`register-item`)
 
