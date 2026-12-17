@@ -87,7 +87,8 @@ def build_mount(
         if not output.is_dir() or any(output.iterdir()):
             raise MountBuildError("output folder must not exist or must be empty; existing files are never overwritten")
     output.parent.mkdir(parents=True, exist_ok=True)
-    if (_inside(output, client) or _inside(client, output) or\n            _inside(output, model.parent) or _inside(model.parent, output)):
+    if (_inside(output, client) or _inside(client, output) or
+            _inside(output, model.parent) or _inside(model.parent, output)):
         raise MountBuildError("output folder must be outside both the WoW client and source model folder")
     if not 0.01 <= float(scale) <= 100.0:
         raise MountBuildError("scale must be between 0.01 and 100")
