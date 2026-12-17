@@ -236,9 +236,9 @@ class Pipeline:
             if not stage.ok:
                 return res
         elif native:
-            # Nothing converted: keep the model in out_dir so fixup/check have a file to look at.
-            if not os.path.exists(working_m2):
-                shutil.copy2(model_in, working_m2)
+            # Nothing converted: refresh the output from this run's selected input,
+            # rather than leaving a stale model from an earlier run in the folder.
+            shutil.copy2(model_in, working_m2)
 
         # --- convert (MultiConverter) ---
         if cfg.do_convert and not native:
