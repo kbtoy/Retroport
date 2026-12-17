@@ -139,6 +139,11 @@ def build_mount(
         bounds = read_bounds(block)
         slots = read_texture_slots(block)
 
+        if mount_creature_entry is not None:
+            selected_entries = [entry.strip() for entry in creature_entries.split(",") if entry.strip()]
+            if str(int(mount_creature_entry)) not in selected_entries:
+                selected_entries.append(str(int(mount_creature_entry)))
+            creature_entries = ",".join(selected_entries)
         log("Registering CreatureModelData and CreatureDisplayInfo...")
         server_dbc = stage / "server" / "dbc"
         registration = register_creature_model(
