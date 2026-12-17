@@ -38,7 +38,7 @@ from .convert import fixup as fixup_mod
 from .convert import texbake
 from .convert import engine
 from .formats.verify import VerifyError
-from .safeio import backup_files, same_dir
+from .safeio import backup_files, same_dir, write_verified
 from .check import check_model, CheckResult, analyze_skin
 
 
@@ -214,7 +214,10 @@ class Pipeline:
             working_m2 = cr.output or working_m2
             res.add(StageResult("reinline", True, os.path.basename(working_m2)))
         else:
-            if not os.path.exists(working_m2) and not native:
+            # Refresh from the selected input on every run. Reusing an existing output
+            # here silently converted yesterday's file when the same output folder was
+            # selected again.
+            if not native or not os.path.exists(working_m2):
                 shutil.copy2(model_in, working_m2)
             reason = "no .skel" if not info.uses_skel else "disabled"
             res.add(StageResult("reinline", True, f"skipped ({reason})", skipped=True))
@@ -253,6 +256,21 @@ class Pipeline:
                 self._log(f"  args: {' '.join([os.path.basename(working_m2), *cfg.multiconverter_args])}")
                 with open(working_m2, "rb") as fh:
                     pre_convert = fh.read()
+                skin_snapshots = {}
+                for skin_path in self._skins(working_m2):
+                    with open(skin_path, "rb") as fh:
+                        skin_snapshots[skin_path] = fh.read()
+
+                def restore_multiconverter_inputs() -> str:
+                    """Restore the exact model/SKIN inputs if the external converter fails."""
+                    try:
+                        write_verified(working_m2, pre_convert)
+                        for skin_path, skin_data in skin_snapshots.items():
+                            write_verified(skin_path, skin_data)
+                    except OSError as restore_exc:
+                        return f"; WARNING: could not fully restore pre-conversion files: {restore_exc}"
+                    return ""
+
                 tr = run_multiconverter(exe, working_m2, extra_args=cfg.multiconverter_args,
                                         expect_growth=mc_reinlines)
                 if tr.stdout.strip():
@@ -260,19 +278,22 @@ class Pipeline:
                 if tr.stderr:
                     self._log(f"  {tr.stderr}")
                 if not tr.ok:
-                    res.add(StageResult("convert", False, tr.stderr or "MultiConverter failed"))
+                    restore_note = restore_multiconverter_inputs()
+                    res.add(StageResult("convert", False,
+                                        (tr.stderr or "MultiConverter failed") + restore_note))
                     return res
                 self._log("  MultiConverter finished.")
-                # Verify it actually downgraded MD21 -> MD20 in place.
+                # A zero exit code is not enough: require a real WotLK MD20 v264 output.
                 post = classify_file(working_m2)
-                self._log(f"  post-convert: chunked={post.chunked} version={post.version}")
-                if post.chunked:
-                    self._log("  NOTE: model is STILL MD21 after MultiConverter - it did not convert "
-                              "in place. Its output likely went to another folder (the exe dir or a "
-                              "subfolder). Find that file; that's the real converted model.")
-                    res.add(StageResult("convert", False, "output still MD21 (not converted in place)"))
-                else:
-                    res.add(StageResult("convert", True, f"converted to MD20 (v{post.version})"))
+                self._log(f"  post-convert: type={post.type.value} chunked={post.chunked} version={post.version}")
+                if post.type is not AssetType.M2 or post.chunked or post.version != 264:
+                    restore_note = restore_multiconverter_inputs()
+                    detail = (f"output is not MD20 v264 (type={post.type.value}, "
+                              f"chunked={post.chunked}, version={post.version})")
+                    self._log("  " + detail + restore_note)
+                    res.add(StageResult("convert", False, detail + restore_note))
+                    return res
+                res.add(StageResult("convert", True, f"converted to MD20 (v{post.version})"))
 
         if cfg.do_fixup or cfg.do_texbake:
             kept = backup_files([working_m2, *self._skins(working_m2)],
