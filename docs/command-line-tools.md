@@ -205,7 +205,7 @@ creature entry that the mounted aura should reference, WoWDBDefs definitions,
 a spell name and a bare icon name:
 
 ```powershell
-retroport mount --client "D:\World of Warcraft 3.3.5a" --model "D:\Export\mount.m2" --out "D:\Retroport\CustomMount" --path "Creature\Mounts\custom_mount.m2" --entries 12345 --mount-entry 12345 --dbd "D:\WoWDBDefs\definitions" --template-spell-id 458 --spell-name "Custom Mount" --spell-icon "Ability_Mount_Custom"
+retroport mount --client "D:\World of Warcraft 3.3.5a" --model "D:\Export\mount.m2" --out "D:\Retroport\CustomMount" --path "Creature\Mounts\custom_mount.m2" --entries 12345 --mount-entry 12345 --dbd "D:\WoWDBDefs\definitions" --template-spell-id 458 --spell-name "Custom Mount" --spell-icon "Ability_Mount_Custom" --item-entry 98765 --item-spell-slot 1
 ```
 
 The package contains the converted `.m2` and companion `.skin` / `.anim`
