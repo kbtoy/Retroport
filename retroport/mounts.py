@@ -259,6 +259,7 @@ def build_mount(
             "output_dir": str(output),
             "display_id": registration.display_id,
             "modeldata_id": registration.model_id,
+            "spell": spell_public,
             "model_path": registration.model_name,
             "sql_path": str(output / "sql" / "mount.sql"),
             "sql": registration.sql,
