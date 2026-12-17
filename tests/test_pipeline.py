@@ -253,3 +253,22 @@ def test_multiconverter_refreshes_stale_output_and_restores_invalid_result(tmp_p
     assert seen["input"] == source_model                 # stale output was not reused
     assert (out / "beast.m2").read_bytes() == source_model
     assert (out / "beast00.skin").read_bytes() == source_skin
+
+
+def test_native_engine_refreshes_stale_output_when_conversion_is_disabled(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    source_model = build_m2([])
+    (src / "beast.m2").write_bytes(source_model)
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "beast.m2").write_bytes(b"stale previous output")
+
+    cfg = PipelineConfig(
+        model=str(src / "beast.m2"), out_dir=str(out),
+        do_convert=False, do_fixup=False, do_check=False, do_texbake=False,
+    )
+    result = Pipeline(cfg, on_log=lambda m: None).run()
+
+    assert result.ok
+    assert (out / "beast.m2").read_bytes() == source_model
