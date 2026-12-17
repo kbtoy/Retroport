@@ -187,6 +187,47 @@ retroport textures I:\extract\item\texturecomponents --out I:\patch --target cla
 retroport register-item --dbc-dir I:\dbc --out I:\patch\DBFilesClient --like-display 782 --from-model I:\extract\axe_foo.m2 --icon INV_Axe_04 --entries 90001 --item-like 1391
 ```
 
+### End-to-end creature mount package
+
+The `mount` command combines the existing WotLK client DBC extraction, the
+`wotlkconv` M2 conversion pipeline, SKIN/animation companions, creature DBC
+registration and AzerothCore SQL into one package. It reads the selected client
+and source model without changing them. The output folder must be new or empty.
+
+Model-only package:
+
+```powershell
+retroport mount --client "D:\World of Warcraft 3.3.5a" --model "D:\Export\mount.m2" --out "D:\Retroport\CustomMount" --path "Creature\Mounts\custom_mount.m2" --entries 12345
+```
+
+To also create a rideable mount spell, add a template 3.3.5a mount spell, the
+creature entry that the mounted aura should reference, WoWDBDefs definitions,
+a spell name and a bare icon name:
+
+```powershell
+retroport mount --client "D:\World of Warcraft 3.3.5a" --model "D:\Export\mount.m2" --out "D:\Retroport\CustomMount" --path "Creature\Mounts\custom_mount.m2" --entries 12345 --mount-entry 12345 --dbd "D:\WoWDBDefs\definitions" --template-spell-id 458 --spell-name "Custom Mount" --spell-icon "Ability_Mount_Custom"
+```
+
+The package contains the converted `.m2` and companion `.skin` / `.anim`
+files under `client/patch-9.MPQ`, the required creature DBCs under both the
+client patch and `server/dbc`, optional `Spell.dbc` / `SpellIcon.dbc`, the
+generated `sql/mount.sql`, `INSTALL.txt`, a manifest and a texture-slot report.
+The mount spell clone preserves the template's 3.3.5a effect data, then changes
+the mounted aura's `EffectMiscValue` to the selected creature entry. The
+creature entry must exist in AzerothCore; review and apply the generated SQL
+before testing the spell.
+
+Textures are intentionally outside this pipeline: it does not convert, bake,
+rename or copy BLP files. Prepare them manually with TXIS; the package's
+`TXIS_TEXTURES.txt` inventories the converted model's texture slots. A spell
+icon texture is also placed manually at `Interface/Icons/<icon>.blp`.
+
+No DB2 reader or WarcraftXL DB2 extension is needed. Model-only builds need
+neither WoWDBDefs nor a spell DBC; the optional spell-cloning step needs the
+WoWDBDefs `definitions` folder to interpret the 3.3.5a `Spell.dbc` layout.
+This creates the spell DBC row, not an `item_template` item or custom core
+script; connect the generated spell ID to the item or script that should cast it.
+
 ### Items (`register-item`)
 
 Adds an `ItemDisplayInfo` row for a converted weapon/armor model. Cloning an existing
