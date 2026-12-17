@@ -273,8 +273,9 @@ def apply_install(plan: InstallPlan, clean: bool = False) -> str:
             dst = os.path.join(backup, *action.rel.split("/"))
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             shutil.copy2(action.target, dst)
-            if _read(dst) != _read(action.target):
-                raise OSError(f"backup of {action.target} did not verify")
+            backup_data = _read(dst)
+            if backup_data is None or sha256(backup_data) != action.expected_sha256:
+                raise ValueError(f"{action.target} changed while its backup was being made")
             backed_up[action.rel] = dst
     except BaseException:
         shutil.rmtree(backup, ignore_errors=True)
@@ -284,6 +285,12 @@ def apply_install(plan: InstallPlan, clean: bool = False) -> str:
     moved: list[Action] = []
     try:
         for action in mutations:
+            current = _read(action.target)
+            if action.expected_sha256 is None:
+                if current is not None:
+                    raise ValueError(f"{action.target} appeared during installation; stopping")
+            elif current is None or sha256(current) != action.expected_sha256:
+                raise ValueError(f"{action.target} changed during installation; stopping")
             if action.kind in ("add", "replace"):
                 data = source_data[action.rel]
                 write_verified(action.target, data)
@@ -326,18 +333,66 @@ def apply_install(plan: InstallPlan, clean: bool = False) -> str:
 
 
 def uninstall(receipt_path: str) -> dict[str, int]:
-    """Undo an install: restore replaced/moved files, remove added ones. Refuses if a file
-    was changed after the install (it would be lost)."""
+    """Undo an install without overwriting later edits; roll back if undo itself fails."""
     with open(receipt_path, encoding="utf-8") as fh:
-        r = json.load(fh)
-    for item in r["added"] + r["replaced"]:
-        cur = _read(item["target"])
-        if cur is not None and sha256(cur) != item["sha256"]:
-            raise ValueError(f"{item['target']} changed after the install; not undoing (restore it by hand "
-                             f"from {r['backup']})")
-    for item in r["replaced"] + r["moved"]:
-        write_verified(item["target"], _read(item["backup"]))
-    for item in r["added"]:
-        if os.path.isfile(item["target"]):
-            os.remove(item["target"])
-    return {"restored": len(r["replaced"]) + len(r["moved"]), "removed": len(r["added"])}
+        receipt = json.load(fh)
+
+    added = receipt["added"]
+    replaced = receipt["replaced"]
+    moved = receipt["moved"]
+    before: dict[str, bytes | None] = {}
+
+    # Validate every live target and load every backup before changing anything.
+    for item in added + replaced:
+        target = item["target"]
+        if os.path.lexists(target) and (os.path.islink(target) or not os.path.isfile(target)):
+            raise ValueError(f"{target} is no longer a regular file; not undoing")
+        current = _read(target)
+        if current is not None and sha256(current) != item["sha256"]:
+            raise ValueError(f"{target} changed after the install; not undoing (restore it by hand "
+                             f"from {receipt['backup']})")
+        before[target] = current
+    for item in moved:
+        target = item["target"]
+        if os.path.lexists(target):
+            raise ValueError(f"{target} reappeared after the install; not undoing over that file")
+        before[target] = None
+
+    restore_data: dict[str, bytes] = {}
+    for item in replaced + moved:
+        data = _read(item["backup"])
+        if data is None:
+            raise OSError(f"install backup is missing: {item['backup']}")
+        restore_data[item["target"]] = data
+
+    try:
+        for item in replaced + moved:
+            write_verified(item["target"], restore_data[item["target"]])
+        for item in added:
+            if os.path.isfile(item["target"]):
+                os.remove(item["target"])
+    except BaseException as exc:
+        rollback_errors: list[str] = []
+        for item in added + replaced:
+            target = item["target"]
+            try:
+                original = before[target]
+                if original is None:
+                    if os.path.isfile(target):
+                        os.remove(target)
+                else:
+                    write_verified(target, original)
+            except Exception as rollback_exc:
+                rollback_errors.append(f"{target}: {rollback_exc}")
+        for item in moved:
+            target = item["target"]
+            try:
+                if os.path.isfile(target):
+                    os.remove(target)
+            except OSError as rollback_exc:
+                rollback_errors.append(f"{target}: {rollback_exc}")
+        if rollback_errors:
+            raise OSError(f"uninstall failed ({exc}); rollback incomplete: " + "; ".join(rollback_errors)) from exc
+        raise
+
+    return {"restored": len(replaced) + len(moved), "removed": len(added)}
