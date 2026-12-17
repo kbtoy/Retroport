@@ -62,6 +62,8 @@ def build_mount(
     spell_icon: str = "",
     spell_description: str = "",
     spell_id: int | None = None,
+    mount_item_entry: int | None = None,
+    item_spell_slot: int = 1,
     on_log=None,
 ) -> dict:
     """Build a complete mount-model package without modifying source files.
@@ -99,8 +101,15 @@ def build_mount(
             raise MountBuildError("creating a mount spell requires the creature_template entry ID")
         if not spell_name.strip() or not spell_icon.strip():
             raise MountBuildError("creating a mount spell requires both spell name and bare icon texture name")
-    elif any((mount_creature_entry, spell_name.strip(), spell_icon.strip(), spell_description.strip(), spell_id)):
+    elif any((mount_creature_entry, spell_name.strip(), spell_icon.strip(), spell_description.strip(), spell_id, mount_item_entry)):
         raise MountBuildError("spell fields require a template mount spell ID")
+    if mount_item_entry is not None:
+        if template_spell_id is None:
+            raise MountBuildError("linking a mount item requires creating a mount spell in this build")
+        if not 1 <= int(mount_item_entry) <= 0xFFFFFF:
+            raise MountBuildError("mount item entry must be between 1 and 16777215")
+        if not 1 <= int(item_spell_slot) <= 5:
+            raise MountBuildError("item spell slot must be between 1 and 5")
     game_path = ingame_model_path(ingame_path)
     if Path(game_path.replace(chr(92), "/")).name.casefold() != model.name.casefold():
         raise MountBuildError("the in-game model path must end with the selected M2 filename")
@@ -191,7 +200,19 @@ def build_mount(
 
         sql_dir = stage / "sql"
         sql_dir.mkdir()
-        (sql_dir / "mount.sql").write_text(registration.sql + "\n", encoding="utf-8")
+        sql_text = registration.sql.rstrip()
+        if spell_result and mount_item_entry is not None:
+            slot = int(item_spell_slot)
+            sql_text += (
+                "\\n\\n-- Link the new mount spell to an existing item (ON_USE = 0). "
+                "This only fills the selected slot when it is currently empty.\\n"
+                f"UPDATE `item_template` SET `spellid_{slot}` = {spell_result['spell_id']}, "
+                f"`spelltrigger_{slot}` = 0 WHERE `entry` = {int(mount_item_entry)} "
+                f"AND `spellid_{slot}` = 0;\\n"
+                f"SELECT `entry`, `spellid_{slot}`, `spelltrigger_{slot}` "
+                f"FROM `item_template` WHERE `entry` = {int(mount_item_entry)};"
+            )
+        (sql_dir / "mount.sql").write_text(sql_text + "\\n", encoding="utf-8")
         texture_lines = [
             "Retroport - texture slots for TXIS",
             "=================================",
@@ -249,6 +270,8 @@ def build_mount(
             "extracted_dbc": {name: {k: v for k, v in info.items() if k != "path"} for name, info in extraction["tables"].items()},
             "texture_policy": "manual TXIS; no BLP conversion/copy",
             "mount_spell": spell_manifest,
+            "mount_item_entry": mount_item_entry,
+            "item_spell_slot": item_spell_slot if mount_item_entry is not None else None,
             "stages": [{"name": s.name, "ok": s.ok, "detail": s.detail, "skipped": s.skipped}
                        for s in result.stages],
         }
@@ -265,6 +288,8 @@ def build_mount(
             "display_id": registration.display_id,
             "modeldata_id": registration.model_id,
             "spell": spell_public,
+            "mount_item_entry": mount_item_entry,
+            "item_spell_slot": item_spell_slot if mount_item_entry is not None else None,
             "model_path": registration.model_name,
             "sql_path": str(output / "sql" / "mount.sql"),
             "sql": registration.sql,
