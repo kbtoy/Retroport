@@ -224,6 +224,11 @@ def build_mount(
                 f"Place the icon texture at Interface/Icons/{spell_result['icon']}.blp in the client patch.",
             ])
         (stage / "INSTALL.txt").write_text("\n".join(install) + "\n", encoding="utf-8")
+        spell_manifest = None
+        if spell_result:
+            spell_manifest = dict(spell_result)
+            spell_manifest["spell_dbc"] = "server/dbc/Spell.dbc"
+            spell_manifest["spell_icon_dbc"] = "server/dbc/SpellIcon.dbc"
         manifest = {
             "format": "Retroport mount package",
             "source_model": str(model),
@@ -232,13 +237,13 @@ def build_mount(
             "model_path": registration.model_name,
             "display_id": registration.display_id,
             "modeldata_id": registration.model_id,
-            "spell": spell_result,
+            "spell": spell_manifest,
             "scale": float(scale),
             "texture_slots": [slot.__dict__ for slot in slots],
             "extracted_dbc": extraction["tables"],
             "converted_files": outputs,
             "texture_policy": "manual TXIS; no BLP conversion/copy",
-            "mount_spell": spell_result,
+            "mount_spell": spell_manifest,
             "stages": [{"name": s.name, "ok": s.ok, "detail": s.detail, "skipped": s.skipped}
                        for s in result.stages],
         }
