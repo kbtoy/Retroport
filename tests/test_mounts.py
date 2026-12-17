@@ -65,7 +65,7 @@ def test_build_mount_packages_model_skins_dbcs_and_sql_without_textures(monkeypa
     assert (patch / "Creature" / "Mounts" / "mount01.anim").read_bytes() == b"ANIM"
     assert (patch / "DBFilesClient" / "CreatureModelData.dbc").read_bytes() == b"MODELDBC"
     assert (output / "server" / "dbc" / "CreatureDisplayInfo.dbc").read_bytes() == b"DISPLAYDBC"
-    assert "DisplayID 90001" in (output / "INSTALL.txt").read_text()
+    assert "Creature DisplayID: 90001" in (output / "INSTALL.txt").read_text()
     assert "No BLP files were converted" in (output / "TXIS_TEXTURES.txt").read_text()
     assert not list(output.rglob("*.blp"))
     assert result["display_id"] == 90001
