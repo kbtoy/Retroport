@@ -171,7 +171,7 @@ def build_mount(
             if source.is_file() and source.suffix.lower() in (".m2", ".skin", ".anim"):
                 dest = creature_root / source.name
                 _copy_verified(source, dest)
-                outputs.append(str(dest.relative_to(stage)).replace("\\\\", "/"))
+                outputs.append(str(dest.relative_to(stage)).replace(chr(92), "/"))
         if not any(Path(p).suffix.lower() == ".m2" for p in outputs):
             raise MountBuildError("converted M2 was not included in the package")
         client_dbc = client_patch / "DBFilesClient"
@@ -184,7 +184,7 @@ def build_mount(
 
         sql_dir = stage / "sql"
         sql_dir.mkdir()
-        (sql_dir / "mount.sql").write_text(registration.sql + "\\n", encoding="utf-8")
+        (sql_dir / "mount.sql").write_text(registration.sql + "\n", encoding="utf-8")
         texture_lines = [
             "Retroport - texture slots for TXIS",
             "=================================",
@@ -197,7 +197,7 @@ def build_mount(
             f"slot {slot.index}: type={slot.type} flags=0x{slot.flags:08X} name={slot.name or '(empty / FileDataID-backed)'}"
             for slot in slots
         )
-        (stage / "TXIS_TEXTURES.txt").write_text("\\n".join(texture_lines) + "\\n", encoding="utf-8")
+        (stage / "TXIS_TEXTURES.txt").write_text("\n".join(texture_lines) + "\n", encoding="utf-8")
         install = [
             "RETROPORT - CUSTOM CREATURE MOUNT",
             "=================================",
@@ -216,7 +216,13 @@ def build_mount(
             "",
             "The original client, source M2, and source DBC files were not modified.",
         ]
-        (stage / "INSTALL.txt").write_text("\\n".join(install) + "\\n", encoding="utf-8")
+        if spell_result:
+            install.extend([
+                f"Mount spell ID: {spell_result['spell_id']} (creature entry {mount_creature_entry})",
+                "Copy Spell.dbc and SpellIcon.dbc to the server DBC folder.",
+                f"Place the icon texture at Interface/Icons/{spell_result['icon']}.blp in the client patch.",
+            ])
+        (stage / "INSTALL.txt").write_text("\n".join(install) + "\n", encoding="utf-8")
         manifest = {
             "format": "Retroport mount package",
             "source_model": str(model),
