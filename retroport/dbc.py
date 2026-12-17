@@ -302,10 +302,15 @@ def ingame_model_path(path: str) -> str:
     if not p or p.startswith("\\") or (len(p) > 1 and p[1] == ":"):
         raise DBCError(f"'{path}' is not an in-game path - use the path inside the MPQ, "
                        "e.g. Creature\\Foo\\foo.m2, not a location on your computer")
+    # A client-relative path must never escape its MPQ root through dot segments.
+    parts = p.split("\\")
+    if any(part in ("", ".", "..") for part in parts):
+        raise DBCError(f"'{path}' contains an invalid or traversal path component")
+    if any(":" in part for part in parts):
+        raise DBCError(f"'{path}' contains an invalid ':' path component")
     if not p.lower().endswith((".m2", ".mdx")):
         raise DBCError(f"'{path}' must end in .m2 or .mdx")
     return p
-
 
 # --------------------------------------------------------------------------
 # creature registration
