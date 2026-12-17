@@ -232,7 +232,7 @@ def build_mount(
             "",
             "1. Close the game and back up your client and server DBC folder.",
             "2. Copy the contents of client/patch-9.MPQ/ into your client patch.",
-            "   WarcraftXL can load an open folder patch named patch-9.MPQ. For a stock MPQ-only client,",
+            "   If your client supports loose folder patches, use this folder directly; otherwise,",
             "   pack that folder's contents into a patch archive with your MPQ tool.",
             "3. Copy server/dbc/CreatureModelData.dbc and CreatureDisplayInfo.dbc into the server's dbc folder.",
             "4. Review sql/mount.sql and execute it against the AzerothCore world database.",
