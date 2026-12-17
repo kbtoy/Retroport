@@ -55,6 +55,13 @@ def build_mount(
     creature_entries: str = "",
     search_term: str = "",
     listfile_path: str | None = None,
+    dbd_dir: str | None = None,
+    template_spell_id: int | None = None,
+    mount_creature_entry: int | None = None,
+    spell_name: str = "",
+    spell_icon: str = "",
+    spell_description: str = "",
+    spell_id: int | None = None,
     on_log=None,
 ) -> dict:
     """Build a complete mount-model package without modifying source files.
@@ -84,6 +91,15 @@ def build_mount(
         raise MountBuildError("output folder must be outside both the WoW client and source model folder")
     if not 0.01 <= float(scale) <= 100.0:
         raise MountBuildError("scale must be between 0.01 and 100")
+    if template_spell_id is not None:
+        if not dbd_dir or not os.path.isdir(dbd_dir):
+            raise MountBuildError("creating a mount spell requires the WoWDBDefs definitions folder (not DB2)")
+        if not mount_creature_entry or mount_creature_entry <= 0:
+            raise MountBuildError("creating a mount spell requires the creature_template entry ID")
+        if not spell_name.strip() or not spell_icon.strip():
+            raise MountBuildError("creating a mount spell requires both spell name and bare icon texture name")
+    elif any((mount_creature_entry, spell_name.strip(), spell_icon.strip(), spell_description.strip(), spell_id)):
+        raise MountBuildError("spell fields require a template mount spell ID")
     game_path = ingame_model_path(ingame_path)
     if Path(game_path.replace(chr(92), "/")).name.casefold() != model.name.casefold():
         raise MountBuildError("the in-game model path must end with the selected M2 filename")
@@ -95,7 +111,7 @@ def build_mount(
         converted = work / "converted"
         extracted = work / "source-dbc"
         log("Extracting the effective 3.3.5a creature DBCs from the client...")
-        extraction = extract_client_tables(str(client), str(extracted), include_spells=False)
+        extraction = extract_client_tables(str(client), str(extracted), include_spells=template_spell_id is not None)
         log("Converting the M2 and its companion SKIN/animation files...")
         cfg = PipelineConfig(
             model=str(model),
@@ -134,6 +150,19 @@ def build_mount(
             creature_entries=creature_entries,
             search_term=search_term,
         )
+        spell_result = None
+        if template_spell_id is not None:
+            log("Creating the rideable mount spell from the selected 3.3.5a template...")
+            from .spelldbc import register_spell
+            spell_result = register_spell(
+                str(extracted), str(server_dbc), str(dbd_dir),
+                template_spell_id=int(template_spell_id),
+                name=spell_name,
+                icon=spell_icon,
+                spell_id=spell_id,
+                description=spell_description,
+                creature_entry=int(mount_creature_entry),
+            )
         client_patch = stage / "client" / "patch-9.MPQ"
         creature_root = client_patch / Path(game_path.replace(chr(92), "/")).parent
         creature_root.mkdir(parents=True, exist_ok=True)
@@ -147,7 +176,10 @@ def build_mount(
             raise MountBuildError("converted M2 was not included in the package")
         client_dbc = client_patch / "DBFilesClient"
         client_dbc.mkdir(parents=True, exist_ok=True)
-        for name in ("CreatureModelData.dbc", "CreatureDisplayInfo.dbc"):
+        dbc_names = ["CreatureModelData.dbc", "CreatureDisplayInfo.dbc"]
+        if spell_result:
+            dbc_names.extend(["Spell.dbc", "SpellIcon.dbc"])
+        for name in dbc_names:
             _copy_verified(server_dbc / name, client_dbc / name)
 
         sql_dir = stage / "sql"
@@ -193,11 +225,13 @@ def build_mount(
             "model_path": registration.model_name,
             "display_id": registration.display_id,
             "modeldata_id": registration.model_id,
+            "spell": spell_result,
             "scale": float(scale),
             "texture_slots": [slot.__dict__ for slot in slots],
             "extracted_dbc": extraction["tables"],
             "converted_files": outputs,
             "texture_policy": "manual TXIS; no BLP conversion/copy",
+            "mount_spell": spell_result,
             "stages": [{"name": s.name, "ok": s.ok, "detail": s.detail, "skipped": s.skipped}
                        for s in result.stages],
         }
