@@ -111,6 +111,7 @@ def build_mount(
         work = stage / "_work"
         converted = work / "converted"
         extracted = work / "source-dbc"
+        work.mkdir(parents=True, exist_ok=True)
         log("Extracting the effective 3.3.5a creature DBCs from the client...")
         extraction = extract_client_tables(str(client), str(extracted), include_spells=template_spell_id is not None)
         log("Converting the M2 and its companion SKIN/animation files...")
