@@ -39,6 +39,7 @@ def register_spell(
     icon: str,
     spell_id: int | None = None,
     description: str = "",
+    creature_entry: int | None = None,
 ) -> dict:
     """Append a mount spell copied from a WotLK template spell and verify its icon link."""
     if not name.strip():
@@ -104,6 +105,21 @@ def register_spell(
     for column in ("Description_lang", "AuraDescription_lang"):
         if column in spell_layout.columns:
             spell_layout.set_text(spells, row, column, description.strip())
+    mount_effect_index = None
+    if creature_entry is not None:
+        if not 0 < int(creature_entry) <= 0xFFFFFFFF:
+            raise DBCError("mount creature entry must be between 1 and 4294967295")
+        for column in ("Effect", "EffectAura", "EffectMiscValue"):
+            if column not in spell_layout.columns:
+                raise DBCError(f"WoWDBDefs Spell layout is missing {column}, required to bind a mount spell")
+        for effect_index in range(3):
+            if (spell_layout.get(row, "Effect", effect_index) == 6 and
+                    spell_layout.get(row, "EffectAura", effect_index) == 78):
+                spell_layout.set(row, "EffectMiscValue", int(creature_entry), effect_index)
+                mount_effect_index = effect_index
+                break
+        if mount_effect_index is None:
+            raise DBCError("template spell has no Apply Aura / Mounted (78) effect to bind to the creature entry")
     spell_layout.set(row, "SpellIconID", icon_id)
     if "ActiveIconID" in spell_layout.columns:
         spell_layout.set(row, "ActiveIconID", icon_id)
@@ -133,6 +149,8 @@ def register_spell(
         "icon_id": icon_id,
         "icon": icon_name,
         "name": name.strip(),
+        "creature_entry": creature_entry,
+        "mount_effect_index": mount_effect_index,
         "spell_dbc": spell_path,
         "spell_icon_dbc": icon_path,
     }
