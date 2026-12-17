@@ -57,7 +57,7 @@ def test_build_mount_packages_model_skins_dbcs_and_sql_without_textures(monkeypa
     output = tmp_path / "package"
     result = mounts.build_mount(
         client_dir=str(client), model_path=str(model), out_dir=str(output),
-        ingame_path=r"Creature\\Mounts\\mount.m2", creature_entries="12345",
+        ingame_path="Creature/Mounts/mount.m2", creature_entries="12345",
     )
     patch = output / "client" / "patch-9.MPQ"
     assert (patch / "Creature" / "Mounts" / "mount.m2").read_bytes() == b"MD20converted"
@@ -81,7 +81,7 @@ def test_build_mount_refuses_nonempty_output_and_keeps_it_untouched(monkeypatch,
     with pytest.raises(mounts.MountBuildError, match="never overwritten"):
         mounts.build_mount(
             client_dir=str(client), model_path=str(model), out_dir=str(output),
-            ingame_path=r"Creature\\Mounts\\mount.m2",
+            ingame_path="Creature/Mounts/mount.m2",
         )
     assert sentinel.read_text() == "keep"
 
@@ -100,7 +100,7 @@ def test_build_mount_removes_staging_on_conversion_failure(monkeypatch, tmp_path
     with pytest.raises(mounts.MountBuildError, match="conversion/compatibility checks failed"):
         mounts.build_mount(
             client_dir=str(client), model_path=str(model), out_dir=str(output),
-            ingame_path=r"Creature\\Mounts\\mount.m2",
+            ingame_path="Creature/Mounts/mount.m2",
         )
     assert not output.exists()
     assert not list(tmp_path.glob(".retroport-mount-*"))
