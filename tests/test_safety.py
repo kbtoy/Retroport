@@ -60,3 +60,50 @@ def test_fixups_still_write_through_verification(tmp_path):
     assert cleared
     flags = S.read_u32(m2.read_bytes(), S.HDR_GLOBAL_FLAGS)
     assert not flags & S.FLAG_USE_COMBINER_COMBOS
+
+
+def test_write_verified_set_rolls_back_a_partial_commit(tmp_path, monkeypatch):
+    from pathlib import Path
+    import retroport.safeio as safeio
+
+    first = tmp_path / "model.m2"
+    second = tmp_path / "model00.skin"
+    first.write_bytes(b"old model")
+    real_replace = safeio.os.replace
+
+    def fail_second_stage(source, destination):
+        source = Path(source)
+        if source.parent.name == "payload" and source.name == "1":
+            raise OSError("simulated disk full")
+        return real_replace(source, destination)
+
+    monkeypatch.setattr(safeio.os, "replace", fail_second_stage)
+    with pytest.raises(OSError, match="could not commit output file set"):
+        safeio.write_verified_set({
+            str(first): b"new model",
+            str(second): b"new skin",
+        })
+
+    assert first.read_bytes() == b"old model"
+    assert not second.exists()
+    assert not list(tmp_path.glob(".~rp_set_*"))
+
+
+def test_write_verified_set_checks_every_staged_file_before_replacing(tmp_path):
+    from retroport.safeio import write_verified_set
+
+    first = tmp_path / "a.dbc"
+    second = tmp_path / "b.dbc"
+    first.write_bytes(b"old a")
+    second.write_bytes(b"old b")
+
+    def reject(_path):
+        raise ValueError("bad staged DBC")
+
+    with pytest.raises(ValueError, match="bad staged DBC"):
+        write_verified_set(
+            {str(first): b"new a", str(second): b"new b"},
+            {str(second): reject},
+        )
+    assert first.read_bytes() == b"old a"
+    assert second.read_bytes() == b"old b"
