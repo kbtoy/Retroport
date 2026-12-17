@@ -641,6 +641,53 @@ def register_spell_command(
     console.print("[dim]Pack BOTH DBCs into the client patch's DBFilesClient folder and copy them to the server dbc folder.[/]")
 
 
+@app.command("mount")
+def mount_cmd(
+    client: str = typer.Option(..., "--client", help="WoW 3.3.5a client folder containing Data/."),
+    model: str = typer.Option(..., "--model", help="Modern creature mount .m2 file from your extraction."),
+    out: str = typer.Option(..., "--out", help="New output folder for the complete mount package."),
+    path: str = typer.Option(..., "--path", help="In-game path, e.g. Creature/Mounts/custom_mount.m2."),
+    scale: float = typer.Option(1.0, "--scale", help="Creature model scale."),
+    listfile: str = typer.Option("", "--listfile", help="Optional community listfile.csv for resolving external assets."),
+    texvar: str = typer.Option("", "--texvar", help="Optional three bare DBC texture variation names, comma-separated."),
+    geoset: int = typer.Option(0, "--geoset", help="CreatureGeosetData value."),
+    entries: str = typer.Option("", "--entries", help="Optional creature_template_model CreatureIDs, comma-separated."),
+    search: str = typer.Option("", "--search", help="Optional creature name for the SQL safety/search comment."),
+    display_floor: int = typer.Option(0, "--display-floor", help="First DisplayID to try (0 = max+1)."),
+    model_floor: int = typer.Option(0, "--model-floor", help="First CreatureModelData ID to try (0 = max+1)."),
+    json_out: bool = typer.Option(False, "--json", help="Emit the result as JSON."),
+) -> None:
+    """Convert a modern mount M2/SKIN set, register creature DBC rows, and prepare client/server files + SQL.
+
+    Textures are intentionally left for TXIS; no BLP conversion or copy is performed.
+    """
+    from .mounts import build_mount
+    tv = [t.strip() for t in texvar.split(",")] if texvar else []
+    tv = tuple((tv + ["", "", ""])[:3])
+    try:
+        result = build_mount(
+            client_dir=client, model_path=model, out_dir=out, ingame_path=path,
+            scale=scale, listfile_path=listfile or None, texture_variations=tv,
+            geoset_data=geoset, creature_entries=entries, search_term=search,
+            display_floor=display_floor or None, modeldata_floor=model_floor or None,
+            on_log=lambda message: console.print(message, markup=False, highlight=False),
+        )
+    except (OSError, ValueError) as exc:
+        if json_out:
+            _emit_json("mount", False, None, str(exc))
+        else:
+            console.print(f"[red]{exc}[/]")
+        raise typer.Exit(code=2)
+    if json_out:
+        _emit_json("mount", True, result)
+        raise typer.Exit(code=0)
+    console.print(f"[green]Mount package ready[/]: DisplayID {result['display_id']} -> ModelData {result['modeldata_id']}")
+    console.print(f"  {result['output_dir']}")
+    console.print(f"  SQL: {result['sql_path']}")
+    console.print(f"  Install: {result['install_path']}")
+    console.print(f"  TXIS texture report: {result['texture_report']}")
+
+
 @app.command("register-item")
 def register_item(
     dbc_dir: str = typer.Option(..., "--dbc-dir", help="Folder with the 3.3.5a ItemDisplayInfo.dbc (and Item.dbc)."),
