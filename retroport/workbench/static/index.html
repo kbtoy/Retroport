@@ -95,6 +95,25 @@
           <label>Texture variations (3 bare names) <input id="mount-texvar" placeholder="Optional: mount_skin,mount_armor,"></label>
           <label>Creature geoset data <input id="mount-geoset" type="number" min="0" step="1" value="0"></label>
         </div>
+        <details class="mount-spell">
+          <summary>Optional: create a rideable mount spell</summary>
+          <p class="muted small">Clones an existing 3.3.5a mount spell and points its mounted aura at the creature entry below. This needs WoWDBDefs definitions, not DB2.</p>
+          <div class="mount-row">
+            <label>WoWDBDefs definitions folder
+              <div class="mount-field"><input id="mount-dbd" spellcheck="false" placeholder="Optional; can use the Settings path"><button class="btn ghost" id="mount-pick-dbd">Browse…</button></div>
+            </label>
+            <label>Template mount Spell ID <input id="mount-template-spell" type="number" min="1" placeholder="Existing LK mount spell ID"></label>
+          </div>
+          <div class="mount-row">
+            <label>Creature entry ID <input id="mount-entry" type="number" min="1" placeholder="Entry referenced by the mount aura"></label>
+            <label>New spell ID <input id="mount-spell-id" type="number" min="0" placeholder="0 = allocate automatically"></label>
+          </div>
+          <div class="mount-row">
+            <label>New spell name <input id="mount-spell-name" placeholder="Custom mount name"></label>
+            <label>Spell icon texture name <input id="mount-spell-icon" placeholder="Ability_Mount_Custom"></label>
+          </div>
+          <label>Spell description <input id="mount-spell-description" placeholder="Optional tooltip"></label>
+        </details>
         <div class="mount-note">Textures are deliberately not converted or copied. Use TXIS for BLPs; the build creates a texture-slot report for you.</div>
         <button class="btn big" id="mount-build">Build mount package</button>
       </div>
