@@ -290,6 +290,10 @@ def build_mount(
             output.rmdir()
         os.replace(stage, output)
         log(f"Mount package ready: DisplayID {registration.display_id}, ModelData {registration.model_id}")
+        spell_public = dict(spell_result) if spell_result else None
+        if spell_public:
+            spell_public["spell_dbc"] = str(output / "server" / "dbc" / "Spell.dbc")
+            spell_public["spell_icon_dbc"] = str(output / "server" / "dbc" / "SpellIcon.dbc")
         return {
             "output_dir": str(output),
             "display_id": registration.display_id,
