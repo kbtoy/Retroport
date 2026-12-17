@@ -180,6 +180,8 @@ def build_mount(
                 description=spell_description,
                 creature_entry=int(mount_creature_entry),
             )
+            if mount_item_entry is not None and int(spell_result["spell_id"]) > 0x7FFFFF:
+                raise MountBuildError("this spell ID exceeds AzerothCore's signed MEDIUMINT item_template spell field; choose a lower --spell-id or omit --item-entry")
         client_patch = stage / "client" / "patch-9.MPQ"
         creature_root = client_patch / Path(game_path.replace(chr(92), "/")).parent
         creature_root.mkdir(parents=True, exist_ok=True)
