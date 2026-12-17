@@ -617,6 +617,7 @@ def register_spell_command(
     icon: str = typer.Option(..., "--icon", help="Bare SpellIcon texture name (without path; .blp optional)."),
     spell_id: int = typer.Option(0, "--spell-id", help="New spell ID (0 = next free ID)."),
     description: str = typer.Option("", "--description", help="Optional localized tooltip/description."),
+    creature_entry: int = typer.Option(0, "--creature-entry", help="Bind the cloned SPELL_AURA_MOUNTED effect to this creature_template entry."),
     json_out: bool = typer.Option(False, "--json", help="Emit the result as JSON."),
 ) -> None:
     """Create a WotLK spell by cloning a mount spell template and assigning a new icon."""
@@ -624,7 +625,7 @@ def register_spell_command(
     try:
         result = register_spell(
             dbc_dir, out, dbd, template_spell_id=template_spell_id, name=name, icon=icon,
-            spell_id=spell_id or None, description=description,
+            spell_id=spell_id or None, description=description, creature_entry=creature_entry or None,
         )
     except (OSError, ValueError) as exc:
         if json_out:
