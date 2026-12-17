@@ -113,6 +113,11 @@
             <label>Spell icon texture name <input id="mount-spell-icon" placeholder="Ability_Mount_Custom"></label>
           </div>
           <label>Spell description <input id="mount-spell-description" placeholder="Optional tooltip"></label>
+          <div class="mount-row">
+            <label>Existing mount item entry <input id="mount-item-entry" type="number" min="1" placeholder="Optional item_template entry"></label>
+            <label>Item spell slot (1–5) <input id="mount-item-slot" type="number" min="1" max="5" value="1"></label>
+          </div>
+          <p class="muted small">If an item entry is supplied, the SQL links the spell as an on-use effect (trigger 0) only when the selected spell slot is empty. The item itself must already exist.</p>
         </details>
         <div class="mount-note">Textures are deliberately not converted or copied. Use TXIS for BLPs; the build creates a texture-slot report for you.</div>
         <button class="btn big" id="mount-build">Build mount package</button>
