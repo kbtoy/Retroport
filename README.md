@@ -29,7 +29,7 @@ server - in one click, with a backup of everything it changes and an Undo.
   slot, split the way real WotLK items of the role split it, with armor, damage and durability as
   real WotLK items have them), or copy any real WotLK item's numbers. **Item sets** with set bonuses too:
   the bonuses come from your client's own item sets, with their in-game text.
-- **Install** with one button, on the **Backport** page. It converts the basket for your client and
+- **Build creature mounts** on the **Mounts** page: convert a modern M2 plus its SKIN/animation companions to 3.3.5a, extract the effective creature DBCs from your client, register CreatureModelData/CreatureDisplayInfo, and prepare the client/server DBCs and AzerothCore SQL. Optionally clone a 3.3.5a mount spell and bind its mounted aura to a creature entry. BLP textures remain manual with TXIS; Retroport does not convert or copy them.\n- **Install** with one button, on the **Backport** page. It converts the basket for your client and
   adds it to what's in your game, installs the patch, adds the
   new items to your server's `Item.dbc` and `ItemDisplayInfo.dbc`, backs up everything it replaces,
   and can undo the whole install. It never touches your database: it shows the item SQL for you to
