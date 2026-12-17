@@ -15,7 +15,8 @@ class _FakeLayout:
             self.field_count = 234
             self.columns = {
                 "ID": (0, 1), "SpellIconID": (1, 1), "ActiveIconID": (2, 1),
-                "Name_lang": (3, 17), "NameSubtext_lang": (20, 17),\n                "Effect": (70, 3), "EffectAura": (95, 3), "EffectMiscValue": (110, 3),
+                "Name_lang": (3, 17), "NameSubtext_lang": (20, 17),
+                "Effect": (70, 3), "EffectAura": (95, 3), "EffectMiscValue": (110, 3),
                 "Description_lang": (37, 17), "AuraDescription_lang": (54, 17),
             }
         else:
@@ -51,6 +52,9 @@ def _input_dbcs(folder: Path):
     template[0] = 100
     template[1] = 7
     template[2] = 7
+    template[70] = 6
+    template[95] = 78
+    template[110] = 123456
     template[90] = 123456  # an effect value that must survive the clone
     spells.add_record(template)
     spells.save(str(folder / "Spell.dbc"))
