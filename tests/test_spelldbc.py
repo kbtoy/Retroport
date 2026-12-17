@@ -15,7 +15,7 @@ class _FakeLayout:
             self.field_count = 234
             self.columns = {
                 "ID": (0, 1), "SpellIconID": (1, 1), "ActiveIconID": (2, 1),
-                "Name_lang": (3, 17), "NameSubtext_lang": (20, 17),
+                "Name_lang": (3, 17), "NameSubtext_lang": (20, 17),\n                "Effect": (70, 3), "EffectAura": (95, 3), "EffectMiscValue": (110, 3),
                 "Description_lang": (37, 17), "AuraDescription_lang": (54, 17),
             }
         else:
@@ -146,3 +146,38 @@ def test_register_spell_clears_template_description_when_not_supplied(tmp_path, 
     assert created is not None
     assert all(value == 0 for value in created[37:53])
     assert all(value == 0 for value in created[54:70])
+
+
+def test_register_spell_repoints_mounted_aura_to_creature_entry(tmp_path, monkeypatch):
+    monkeypatch.setattr(spelldbc, "DbcLayout", _FakeLayout)
+    source = tmp_path / "dbc"
+    _input_dbcs(source)
+    result = spelldbc.register_spell(
+        str(source), str(tmp_path / "out"), "unused-definitions",
+        template_spell_id=100, name="Custom Mount", icon="MountIcon",
+        creature_entry=45678,
+    )
+    created = DBCFile.load(result["spell_dbc"]).find_by_id(result["spell_id"])
+    assert created is not None
+    assert created[110] == 45678
+    assert result["mount_effect_index"] == 0
+    assert result["creature_entry"] == 45678
+    original = DBCFile.load(str(source / "Spell.dbc")).find_by_id(100)
+    assert original is not None and original[110] == 123456
+
+
+def test_register_spell_requires_mounted_aura_when_binding_creature(tmp_path, monkeypatch):
+    monkeypatch.setattr(spelldbc, "DbcLayout", _FakeLayout)
+    source = tmp_path / "dbc"
+    _input_dbcs(source)
+    spells = DBCFile.load(str(source / "Spell.dbc"))
+    template = spells.find_by_id(100)
+    assert template is not None
+    template[95] = 0
+    spells.save(str(source / "Spell.dbc"))
+    with pytest.raises(DBCError, match="no Apply Aura / Mounted"):
+        spelldbc.register_spell(
+            str(source), str(tmp_path / "out"), "unused-definitions",
+            template_spell_id=100, name="Custom Mount", icon="MountIcon",
+            creature_entry=45678,
+        )
