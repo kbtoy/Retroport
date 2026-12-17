@@ -250,6 +250,11 @@ def build_mount(
                 "Copy Spell.dbc and SpellIcon.dbc to the server DBC folder.",
                 f"Place the icon texture at Interface/Icons/{spell_result['icon']}.blp in the client patch.",
             ])
+        if mount_item_entry is not None:
+            install.extend([
+                f"Mount item entry: {int(mount_item_entry)} (spell slot {int(item_spell_slot)}; only filled if empty).",
+                "Review the item_template UPDATE in sql/mount.sql before applying it.",
+            ])
         (stage / "INSTALL.txt").write_text("\n".join(install) + "\n", encoding="utf-8")
         spell_manifest = None
         if spell_result:
@@ -292,7 +297,7 @@ def build_mount(
             "item_spell_slot": item_spell_slot if mount_item_entry is not None else None,
             "model_path": registration.model_name,
             "sql_path": str(output / "sql" / "mount.sql"),
-            "sql": registration.sql,
+            "sql": sql_text,
             "install_path": str(output / "INSTALL.txt"),
             "texture_report": str(output / "TXIS_TEXTURES.txt"),
             "files": outputs,
