@@ -7,7 +7,7 @@ import pytest
 from retroport.dbc import (
     CREATURE_DISPLAY_INFO_FIELDS as DI_FIELDS,
     CREATURE_MODEL_DATA_FIELDS as MD_FIELDS,
-    DBCError, DBCFile, float_to_u32, register_creature_model, set_texture_variations, u32_to_float,
+    DBCError, DBCFile, float_to_u32, ingame_model_path, register_creature_model, set_texture_variations, u32_to_float,
 )
 from retroport.sql import build_name_search_sql, build_repoint_sql_block, SQLInputError
 
@@ -163,3 +163,14 @@ def test_sql_helpers():
     assert "SET CreatureDisplayID = 90013 WHERE CreatureID IN (42)" in block
     with pytest.raises(SQLInputError):
         build_repoint_sql_block("", "12, abc", 1)
+
+
+@pytest.mark.parametrize("path", [
+    "Creature/../outside/foo.m2",
+    "Creature/./foo.m2",
+    "Creature//foo.m2",
+    "Creature/Foo:bar/foo.m2",
+])
+def test_ingame_model_path_rejects_traversal_and_invalid_components(path):
+    with pytest.raises(DBCError, match="invalid|traversal"):
+        ingame_model_path(path)
