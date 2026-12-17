@@ -251,3 +251,86 @@ def test_strip_unfilled_texture_layers(tmp_path):
     out = (tmp_path / "c00.skin").read_bytes()
     assert [struct.unpack_from("<H", out, bo + i * 24 + 0x0E)[0] for i in range(2)] == [1, 1]
     assert strip_unfilled_texture_layers(str(tmp_path / "c.m2"), [str(tmp_path / "c00.skin")]) == 0
+
+
+def test_install_rolls_back_if_a_write_fails_midway(tmp_path, monkeypatch):
+    wow, root, server = _client(tmp_path)
+    bases = {
+        "client/DBFilesClient/CreatureDisplayInfo.dbc": {"source": "patch-H", "sha256": sha256(b"my cdi")},
+        "client/DBFilesClient/ChrRaces.dbc": {"source": "patch-enUS-3", "sha256": sha256(b"stock chr")},
+        "server/dbc/ChrRaces.dbc": {"source": "server", "sha256": sha256(b"server chr")},
+    }
+    pkg = _package(tmp_path, bases)
+    _FakeClient.files = {
+        "DBFilesClient\\CreatureDisplayInfo.dbc": b"my cdi",
+        "DBFilesClient\\ChrRaces.dbc": b"stock chr",
+    }
+    monkeypatch.setattr(install, "ClientData", _FakeClient)
+    plan = install.plan_install(str(pkg), str(wow), server_dbc_dir=str(server), clean=True)
+    targets = {
+        action.target: install._read(action.target)
+        for action in plan.actions
+        if action.kind in ("add", "replace", "leftover")
+    }
+
+    real_write = install.write_verified
+    target_writes = 0
+    failed = False
+
+    def fail_second_target_write(path, data, verify=None):
+        nonlocal target_writes, failed
+        if path in targets and not failed:
+            target_writes += 1
+            if target_writes == 2:
+                failed = True
+                raise OSError("simulated disk full")
+        return real_write(path, data, verify)
+
+    monkeypatch.setattr(install, "write_verified", fail_second_target_write)
+    with pytest.raises(OSError, match="simulated disk full"):
+        install.apply_install(plan, clean=True)
+
+    for target, previous in targets.items():
+        assert install._read(target) == previous
+    assert not list((pkg / "installs").glob("*.json")) if (pkg / "installs").exists() else True
+
+
+def test_install_refuses_a_target_changed_after_the_plan(tmp_path, monkeypatch):
+    wow, root, _server = _client(tmp_path)
+    pkg = _package(tmp_path, {
+        "client/DBFilesClient/CreatureDisplayInfo.dbc": {"source": "patch-H", "sha256": sha256(b"my cdi")},
+    })
+    _FakeClient.files = {"DBFilesClient\\CreatureDisplayInfo.dbc": b"my cdi"}
+    monkeypatch.setattr(install, "ClientData", _FakeClient)
+    plan = install.plan_install(str(pkg), str(wow))
+    target = root / "DBFilesClient" / "CreatureDisplayInfo.dbc"
+    target.write_bytes(b"user changed this after planning")
+
+    with pytest.raises(ValueError, match="changed after the install plan"):
+        install.apply_install(plan)
+    assert target.read_bytes() == b"user changed this after planning"
+    assert not (pkg / "installs").exists()
+
+
+def test_uninstall_refuses_to_overwrite_a_file_recreated_after_clean_install(tmp_path, monkeypatch):
+    wow, root, server = _client(tmp_path)
+    bases = {
+        "client/DBFilesClient/CreatureDisplayInfo.dbc": {"source": "patch-H", "sha256": sha256(b"my cdi")},
+        "client/DBFilesClient/ChrRaces.dbc": {"source": "patch-enUS-3", "sha256": sha256(b"stock chr")},
+        "server/dbc/ChrRaces.dbc": {"source": "server", "sha256": sha256(b"server chr")},
+    }
+    pkg = _package(tmp_path, bases)
+    _FakeClient.files = {
+        "DBFilesClient\\CreatureDisplayInfo.dbc": b"my cdi",
+        "DBFilesClient\\ChrRaces.dbc": b"stock chr",
+    }
+    monkeypatch.setattr(install, "ClientData", _FakeClient)
+    receipt = install.apply_install(
+        install.plan_install(str(pkg), str(wow), server_dbc_dir=str(server), clean=True), clean=True
+    )
+    leftover = root / "Character" / "KulTiran" / "Hair00_00.blp"
+    leftover.write_bytes(b"new user file after install")
+
+    with pytest.raises(ValueError, match="reappeared after the install"):
+        install.uninstall(receipt)
+    assert leftover.read_bytes() == b"new user file after install"
