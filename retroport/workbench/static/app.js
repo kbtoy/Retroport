@@ -25,6 +25,12 @@ async function api(path, params = {}) {
   if (!r.ok) throw new Error(body.error || r.statusText);
   return body;
 }
+async function postApi(path, body = {}) {
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error || r.statusText);
+  return data;
+}
 function el(tag, attrs = {}, ...kids) {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
@@ -1144,6 +1150,56 @@ function fill(sel, entries) {
   const s = $(sel);
   for (const [v, label] of entries) s.append(el("option", {value: v}, label));
 }
+async function mountPick(kind) {
+  const folder = kind !== "model";
+  const field = $(`#mount-${kind}`);
+  const patterns = kind === "model" ? [["M2 model", "*.m2"]] : [];
+  try {
+    const got = await postApi("/api/pick", {
+      folder, title: kind === "model" ? "Choose the modern mount M2" : kind === "out" ? "Choose a new mount package folder" : "Choose the 3.3.5a client folder",
+      start: field.value, patterns,
+    });
+    if (got.path) field.value = got.path;
+  } catch (e) { toast(e.message); }
+}
+async function buildMount() {
+  const button = $("#mount-build"), result = $("#mount-result");
+  const payload = {
+    client: $("#mount-client").value.trim(),
+    model: $("#mount-model").value.trim(),
+    out: $("#mount-out").value.trim(),
+    path: $("#mount-path").value.trim(),
+    scale: Number($("#mount-scale").value || 1),
+    entries: $("#mount-entries").value.trim(),
+    texvar: $("#mount-texvar").value.split(",").map(v => v.trim()).slice(0, 3),
+    geoset: Number($("#mount-geoset").value || 0),
+  };
+  button.disabled = true;
+  button.textContent = "Building…";
+  result.replaceChildren(el("p", {class: "muted"}, "Extracting client DBCs, converting the model, and checking the output. Keep this window open."));
+  try {
+    const r = await postApi("/api/mount/build", payload);
+    result.replaceChildren(
+      el("h3", {}, "Mount package ready"),
+      el("p", {}, `DisplayID ${r.display_id} · CreatureModelData ID ${r.modeldata_id}`),
+      el("p", {class: "muted"}, r.model_path),
+      el("p", {}, `Package: ${r.output_dir}`),
+      el("p", {}, `Install instructions: ${r.install_path}`),
+      el("p", {}, `TXIS texture report: ${r.texture_report}`),
+      el("h4", {}, "SQL to review and apply"),
+      el("pre", {class: "mount-sql"}, r.sql || "No SQL returned"),
+      el("p", {class: "muted small"}, "The original client, source M2 and source DBCs were not modified. BLP textures were not converted or copied.")
+    );
+    toast("Mount package built");
+  } catch (e) {
+    result.replaceChildren(el("p", {class: "mount-error"}, e.message));
+    toast("Mount build failed");
+  } finally {
+    button.disabled = false;
+    button.textContent = "Build mount package";
+  }
+}
+
 async function init() {
   S.meta = await api("/api/meta");
   const exps = Object.entries(S.meta.expansions).reverse();
@@ -1191,6 +1247,10 @@ async function init() {
       $("#q").focus();
     }
   });
+  $("#mount-pick-client").addEventListener("click", () => mountPick("client"));
+  $("#mount-pick-model").addEventListener("click", () => mountPick("model"));
+  $("#mount-pick-out").addEventListener("click", () => mountPick("out"));
+  $("#mount-build").addEventListener("click", buildMount);
   wireKit();
   loadKit();
   pollStatus();
