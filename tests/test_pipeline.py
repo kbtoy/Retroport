@@ -207,7 +207,8 @@ def test_pipeline_texbake_fills_empty_slots_from_txid(tmp_path, monkeypatch):
 
 def test_pipeline_texbake_skips_unconverted_model(tmp_path):
     model = _setup_skel_model(tmp_path)
-    cfg = PipelineConfig(engine="multiconverter", model=model, out_dir=str(tmp_path / "out"), do_convert=False, do_check=False)
+    cfg = PipelineConfig(engine="multiconverter", model=model, out_dir=str(tmp_path / "out"),
+                         do_convert=False, do_check=False, do_texbake=True)
     result = Pipeline(cfg, on_log=lambda m: None).run()
     tb = _stage(result, "texbake")
     assert tb.skipped and result.ok
