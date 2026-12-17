@@ -68,7 +68,8 @@ def fetch(data_dir: str, name: str, say=print, get=wago.http_get) -> str:
         backup = None
         try:
             get(url, tmp)
-            unpack(open(tmp, "rb").read(), part)
+            with open(tmp, "rb") as archive_file:
+                unpack(archive_file.read(), part)
             with open(os.path.join(part, ".retroport-ref"), "w", encoding="utf-8") as fh:
                 fh.write(p["ref"])
             staged_entry = os.path.join(part, p["entry"])
