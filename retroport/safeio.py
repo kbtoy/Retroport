@@ -69,6 +69,8 @@ def write_verified_set(
     backed_up: list[bool] = []
     try:
         for index, (destination, data) in enumerate(zip(absolute, files.values())):
+            if os.path.lexists(destination) and (os.path.islink(destination) or not os.path.isfile(destination)):
+                raise ValueError(f"output destination is not a regular file: {destinations[index]}")
             stage_path = os.path.join(payload, str(index))
             with open(stage_path, "wb") as stream:
                 stream.write(data)
