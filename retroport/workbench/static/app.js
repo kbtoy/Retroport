@@ -1165,14 +1165,21 @@ async function mountPick(kind) {
 async function buildMount() {
   const button = $("#mount-build"), result = $("#mount-result");
   const payload = {
-    client: $("#mount-client").value.trim(),\n    dbd: $("#mount-dbd").value.trim(),
+    client: $("#mount-client").value.trim(),
+    dbd: $("#mount-dbd").value.trim(),
     model: $("#mount-model").value.trim(),
     out: $("#mount-out").value.trim(),
     path: $("#mount-path").value.trim(),
     scale: Number($("#mount-scale").value || 1),
     entries: $("#mount-entries").value.trim() || $("#mount-entry").value.trim(),
     texvar: $("#mount-texvar").value.split(",").map(v => v.trim()).slice(0, 3),
-    geoset: Number($("#mount-geoset").value || 0),\n    template_spell_id: Number($("#mount-template-spell").value || 0),\n    mount_entry: Number($("#mount-entry").value || 0),\n    spell_id: Number($("#mount-spell-id").value || 0),\n    spell_name: $("#mount-spell-name").value.trim(),\n    spell_icon: $("#mount-spell-icon").value.trim(),\n    spell_description: $("#mount-spell-description").value.trim(),
+    geoset: Number($("#mount-geoset").value || 0),
+    template_spell_id: Number($("#mount-template-spell").value || 0),
+    mount_entry: Number($("#mount-entry").value || 0),
+    spell_id: Number($("#mount-spell-id").value || 0),
+    spell_name: $("#mount-spell-name").value.trim(),
+    spell_icon: $("#mount-spell-icon").value.trim(),
+    spell_description: $("#mount-spell-description").value.trim(),
   };
   button.disabled = true;
   button.textContent = "Building…";
@@ -1181,7 +1188,8 @@ async function buildMount() {
     const r = await postApi("/api/mount/build", payload);
     result.replaceChildren(
       el("h3", {}, "Mount package ready"),
-      el("p", {}, `DisplayID ${r.display_id} · CreatureModelData ID ${r.modeldata_id}`),\n      ...(r.spell ? [el("p", {}, `Mount spell ID ${r.spell.spell_id} · Creature entry ${r.spell.creature_entry} · SpellIcon ${r.spell.icon_id}`)] : []),
+      el("p", {}, `DisplayID ${r.display_id} · CreatureModelData ID ${r.modeldata_id}`),
+      ...(r.spell ? [el("p", {}, `Mount spell ID ${r.spell.spell_id} · Creature entry ${r.spell.creature_entry} · SpellIcon ${r.spell.icon_id}`)] : []),
       el("p", {class: "muted"}, r.model_path),
       el("p", {}, `Package: ${r.output_dir}`),
       el("p", {}, `Install instructions: ${r.install_path}`),
@@ -1249,7 +1257,8 @@ async function init() {
   });
   $("#mount-pick-client").addEventListener("click", () => mountPick("client"));
   $("#mount-pick-model").addEventListener("click", () => mountPick("model"));
-  $("#mount-pick-out").addEventListener("click", () => mountPick("out"));\n  $("#mount-pick-dbd").addEventListener("click", () => mountPick("dbd"));
+  $("#mount-pick-out").addEventListener("click", () => mountPick("out"));
+  $("#mount-pick-dbd").addEventListener("click", () => mountPick("dbd"));
   $("#mount-build").addEventListener("click", buildMount);
   wireKit();
   loadKit();
