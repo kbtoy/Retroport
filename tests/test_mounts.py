@@ -104,3 +104,34 @@ def test_build_mount_removes_staging_on_conversion_failure(monkeypatch, tmp_path
         )
     assert not output.exists()
     assert not list(tmp_path.glob(".retroport-mount-*"))
+
+
+def test_build_mount_can_package_optional_rideable_spell(monkeypatch, tmp_path):
+    client, model = _setup(monkeypatch, tmp_path)
+    dbd = tmp_path / "definitions"
+    dbd.mkdir()
+    calls = {}
+    def register_spell(_dbc, out, _dbd, **kwargs):
+        calls.update(kwargs)
+        folder = Path(out)
+        (folder / "Spell.dbc").write_bytes(b"SPELLDBC")
+        (folder / "SpellIcon.dbc").write_bytes(b"SPELLICONDBC")
+        return {"spell_id": 99001, "icon_id": 99002, "icon": "Ability_Mount_Custom",
+                "creature_entry": kwargs["creature_entry"], "spell_dbc": str(folder / "Spell.dbc"),
+                "spell_icon_dbc": str(folder / "SpellIcon.dbc")}
+    monkeypatch.setattr("retroport.spelldbc.register_spell", register_spell, raising=False)
+    output = tmp_path / "package-with-spell"
+    result = mounts.build_mount(
+        client_dir=str(client), model_path=str(model), out_dir=str(output),
+        ingame_path="Creature/Mounts/mount.m2", creature_entries="555",
+        dbd_dir=str(dbd), template_spell_id=12345, mount_creature_entry=555,
+        spell_name="Custom Mount", spell_icon="Ability_Mount_Custom",
+    )
+    patch = output / "client" / "patch-9.MPQ" / "DBFilesClient"
+    assert (patch / "Spell.dbc").read_bytes() == b"SPELLDBC"
+    assert (patch / "SpellIcon.dbc").read_bytes() == b"SPELLICONDBC"
+    assert (output / "server" / "dbc" / "Spell.dbc").read_bytes() == b"SPELLDBC"
+    assert result["spell"]["spell_id"] == 99001
+    assert calls["creature_entry"] == 555
+    install = (output / "INSTALL.txt").read_text()
+    assert "Mount spell ID: 99001" in install
