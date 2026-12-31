@@ -146,6 +146,7 @@ def _spell(rows):
         r = [0] * MT.SPELL_FIELDS
         r[0], r[95], r[96] = sid, 78, aura2
         r[MT.SPELL_ICON] = 1176
+        r[MT.SPELL_VISUAL] = {23229: 1703, 32242: 8504}.get(sid, 0)
         r[MT.SPELL_NAME] = d.add_string("Stock")
         r[MT.SPELL_AURA_TEXT] = d.add_string("Increases speed by $s2%.")
         r[216] = MT.f2u(1.0)                                   # a float field
@@ -169,9 +170,19 @@ def _tables():
     sounds[25], sounds[31] = 2, MT.f2u(5.0)                   # impact type, fidget delay
     csd.add_record(sounds)
     ftl.add_record([1, 10, 1, 500, 0])                        # the horse's feet on dirt
+    sv, svk = DBCFile(MT.SV_FIELDS), DBCFile(MT.KIT_FIELDS)
+    for visual, cast in ((1703, 1604), (8504, 7275)):         # the stock mounts' visuals: the shared precast kit 358
+        row = [visual, 358, cast] + [0] * (MT.SV_FIELDS - 3)
+        row[16] = 0xFFFFFFFF
+        sv.add_record(row)
+    for kit, anim, sound in ((358, 123, 6425), (1604, 54, 4066), (7275, 54, 10886)):
+        row = list(MT.NO_KIT)
+        row[0], row[2], row[MT.KIT_SOUND] = kit, anim, sound
+        svk.add_record(row)
     return {"Spell": _spell([(23229, 32), (32242, 207)]).to_bytes(), "SkillLineAbility": sla.to_bytes(),
             "SpellIcon": icon.to_bytes(), "CreatureDisplayInfo": cdi.to_bytes(), "CreatureModelData": cmd.to_bytes(),
-            "SoundEntries": se.to_bytes(), "CreatureSoundData": csd.to_bytes(), "FootstepTerrainLookup": ftl.to_bytes()}
+            "SoundEntries": se.to_bytes(), "CreatureSoundData": csd.to_bytes(), "FootstepTerrainLookup": ftl.to_bytes(),
+            "SpellVisual": sv.to_bytes(), "SpellVisualKit": svk.to_bytes()}
 
 
 def _ride(**kw):
@@ -212,6 +223,19 @@ def test_the_client_tables_get_the_mounts_rows_once():
     assert icon.get_string(icon.find_by_id(MT.ID_BASE + 7)[1]) == "Interface\\Icons\\INV_Drake"
 
 
+def test_a_normal_pace_ground_mount_copies_the_brown_horse_and_asks_for_riding_75():
+    base = _tables()
+    base["Spell"] = _spell([(23229, 32), (32242, 207), (MT.NORMAL_SPELL, 32)]).to_bytes()
+    rides = [_ride(mount=452, name="Green Dragon Turtle", kind="ground", pace="normal", item_name="Reins")]
+    assert rides[0].normal and rides[0].template_spell == MT.NORMAL_SPELL and rides[0].riding == MT.NORMAL_RIDING
+    assert not _ride(pace="normal").normal                                   # a flying mount keeps its pace
+    out = MT.client_tables(base, rides, {})
+    spell = DBCFile.from_bytes(out["Spell"])
+    assert "a fast mount" in spell.get_string(spell.find_by_id(MT.ID_BASE)[MT.SPELL_DESCRIPTION])
+    item = MT.mount_sql(out, rides, {}, "12.1.5", "now", "direct").split("INSERT INTO `item_template`", 1)[1]
+    assert ",20,20,762,75," in item
+
+
 def test_a_client_without_the_stock_mount_spells_says_so():
     base = _tables()
     base["Spell"] = _spell([(23229, 32)]).to_bytes()
@@ -247,7 +271,7 @@ SOUNDS = {        # the drake: wing flaps, a jump in two folders, a fidget whose
     "FootstepTerrainLookup": [(1, {"CreatureFootstepID": 587, "TerrainSoundID": 1, "SoundID": 7001, "SoundIDSplash": 0}),
                               (2, {"CreatureFootstepID": 587, "TerrainSoundID": 15, "SoundID": 7002, "SoundIDSplash": 0}),
                               (3, {"CreatureFootstepID": 10, "TerrainSoundID": 1, "SoundID": 7003, "SoundIDSplash": 0})],
-    "SoundKit": [(k, dict(KIT)) for k in (230502, 10905, 230501, 7001, 7002, 7003, 95692, 999)],
+    "SoundKit": [(k, dict(KIT)) for k in (230502, 10905, 230501, 7001, 7002, 7003, 95692, 999, 32001, 32002, 6425)],
     "SoundKitEntry": [(1, {"SoundKitID": 230502, "FileDataID": 5001, "Frequency": 1}),
                       (2, {"SoundKitID": 10905, "FileDataID": 5002, "Frequency": 3}),
                       (3, {"SoundKitID": 10905, "FileDataID": 5003, "Frequency": 1}),
@@ -255,12 +279,28 @@ SOUNDS = {        # the drake: wing flaps, a jump in two folders, a fidget whose
                       (5, {"SoundKitID": 7001, "FileDataID": 5005, "Frequency": 1}),
                       (6, {"SoundKitID": 7002, "FileDataID": 5006, "Frequency": 1}),
                       (7, {"SoundKitID": 7003, "FileDataID": 5007, "Frequency": 1}),
-                      (8, {"SoundKitID": 95692, "FileDataID": 5008, "Frequency": 1})],
+                      (8, {"SoundKitID": 95692, "FileDataID": 5008, "Frequency": 1}),
+                      (9, {"SoundKitID": 32001, "FileDataID": 5009, "Frequency": 1}),
+                      (10, {"SoundKitID": 32002, "FileDataID": 5010, "Frequency": 1}),
+                      (11, {"SoundKitID": 6425, "FileDataID": 5011, "Frequency": 1})],
+    "SpellXSpellVisual": [(1, {"SpellID": 60025, "SpellVisualID": 777, "DifficultyID": 0, "Priority": 0}),
+                          (2, {"SpellID": 60025, "SpellVisualID": 778, "DifficultyID": 0, "Priority": 1,
+                               "CasterPlayerConditionID": 5})],
+    "SpellVisualEvent": [(1, {"SpellVisualID": 777, "StartEvent": 1, "SpellVisualKitID": 358}),
+                         (2, {"SpellVisualID": 777, "StartEvent": 6, "SpellVisualKitID": 29641}),
+                         (3, {"SpellVisualID": 777, "StartEvent": 3, "SpellVisualKitID": 29640}),
+                         (4, {"SpellVisualID": 778, "StartEvent": 3, "SpellVisualKitID": 29642})],
+    "SpellVisualKitEffect": [(1, {"ParentSpellVisualKitID": 358, "EffectType": 5, "Effect": 6425}),
+                             (2, {"ParentSpellVisualKitID": 29640, "EffectType": 6, "Effect": 10317}),
+                             (3, {"ParentSpellVisualKitID": 29640, "EffectType": 5, "Effect": 32001}),
+                             (4, {"ParentSpellVisualKitID": 29641, "EffectType": 5, "Effect": 32002}),
+                             (5, {"ParentSpellVisualKitID": 29642, "EffectType": 5, "Effect": 95692})],
 }
 SOUND_FILES = {5001: "sound/creature/drake/wingflap.ogg", 5002: "sound/creature/drake/jump_01.ogg",
                5003: "sound/creature/other/jump_02.ogg", 5004: "sound/creature/drake/fidget.ogg",
                5005: "sound/footsteps/drake_dirt.ogg", 5006: "sound/footsteps/drake_snow.ogg",
-               5008: "sound/creature/horse/aggro.ogg"}
+               5008: "sound/creature/horse/aggro.ogg", 5009: "sound/spells/drakecall.ogg",
+               5010: "sound/spells/wingbeat.ogg", 5011: "sound/spells/precast.ogg"}
 
 
 class FakeSource:
@@ -330,6 +370,8 @@ def test_the_catalog_lists_mounts_with_their_looks_kind_icon_and_item(tmp_path):
     assert cat.sounds["footsteps"]["587"] == [[1, 7001, 0], [15, 7002, 0]]
     assert cat.sounds["kits"]["10905"] == [2, 0.5, 0, 8.0, 45.0, 1, [[5002, 3], [5003, 1]]]
     assert "999" not in cat.sounds["kits"]                              # no files
+    # its sounds of mounting up: the visual everyone sees, its cast kit's then its impact kit's (not the precast's)
+    assert cat.sounds["casts"] == {"268": [32001, 32002]} and "32001" in cat.sounds["kits"]
 
 
 def test_mounts_of_one_model_are_versions_of_one_family():
@@ -418,7 +460,7 @@ def _item_displays(*more) -> bytes:
 def _setup(tmp_path):
     files = {234564: _model((b"SFID", [234570]), (b"TXID", [234565])), 234570: b"SKIN", 234565: b"BLP2saddle",
              234596: b"BLP2white", 236231: b"BLP2icon", 125614: _model(), 125622: b"BLP2brown",
-             **{f: b"OggS" + bytes([f % 256]) for f in (5001, 5002, 5003, 5005, 5006, 5007, 5008)},
+             **{f: b"OggS" + bytes([f % 256]) for f in (5001, 5002, 5003, 5005, 5006, 5007, 5008, 5009, 5010, 5011)},
              5004: b"\0\0\0\0encrypted"}
     src = FakeSource(tmp_path, files)
     lf = tmp_path / "listfile.csv"
@@ -617,8 +659,38 @@ def test_a_mount_brings_retails_sounds_and_the_feet_3_3_5_lacks(tmp_path):
     ftl = DBCFile.from_bytes(built.tables["FootstepTerrainLookup"])
     assert sorted(r[1:] for r in ftl.records) == [[10, 1, 500, 0], [587, 1, dirt, 0]]
     again = MP.build(entries, cat, src, str(client), RP.PATCH, data, lf, lambda m: None)
-    for name in ("SoundEntries", "CreatureSoundData", "FootstepTerrainLookup", MT.ITEM_TABLE):
+    for name in ("SoundEntries", "CreatureSoundData", "FootstepTerrainLookup", MT.ITEM_TABLE, "SpellVisual",
+                 "SpellVisualKit", "Spell"):
         assert DBCFile.from_bytes(again.tables[name]).records == DBCFile.from_bytes(built.tables[name]).records
+
+
+def test_a_mount_plays_retails_sound_of_mounting_up_not_the_templates(tmp_path):
+    src, lf, cat, entries = _both(tmp_path)
+    client = _client(tmp_path)
+    data = str(tmp_path / "data")
+    built = MP.build(entries, cat, src, str(client), RP.PATCH, data, lf, lambda m: None)
+    drake, horse = built.rides
+    kits = MT.load_ids(data)["sounds"]
+    call, beat = kits["32001"], kits["32002"]
+    assert drake.cast_sounds == [call, beat] and drake.impact_kit and horse.cast_sounds is None
+    assert built.files["sound\\spells\\drakecall.ogg"] == 5009
+    spell = DBCFile.from_bytes(built.tables["Spell"])
+    assert spell.find_by_id(drake.id)[MT.SPELL_VISUAL] == drake.id
+    assert spell.find_by_id(horse.id)[MT.SPELL_VISUAL] == 1703          # no retail visual: the template's
+    sv, svk = (DBCFile.from_bytes(built.tables[n]) for n in ("SpellVisual", "SpellVisualKit"))
+    v = sv.find_by_id(drake.id)
+    assert v[1] == 358 and v[MT.SV_CAST] == drake.id and v[MT.SV_IMPACT] == drake.impact_kit and v[16] == 0xFFFFFFFF
+    cast, impact = svk.find_by_id(drake.id), svk.find_by_id(drake.impact_kit)
+    assert cast[2] == 54 and cast[MT.KIT_SOUND] == call                  # the gryphon's cast kit: its animation kept
+    assert impact[MT.KIT_SOUND] == beat and impact[2] == 0xFFFFFFFF
+    assert svk.find_by_id(7275)[MT.KIT_SOUND] == 10886                    # the stock kit untouched
+    reg = MT.load_ids(data)["mounts"]
+    assert reg["268"]["kit"] == drake.impact_kit != drake.id
+    assert drake.impact_kit not in {v["id"] for v in reg.values()}
+    # a mount retail mounts silently: its own visual, no sound - not the template's neigh
+    cat.sounds["casts"]["6"] = []
+    quiet = MP.build(entries, cat, src, str(client), RP.PATCH, data, lf, lambda m: None).rides[1]
+    assert quiet.cast_sounds == [] and not quiet.impact_kit
 
 
 def test_retail_direct_ships_the_sounds_outside_the_path_tables(tmp_path, monkeypatch):
@@ -716,3 +788,164 @@ def test_a_mounts_banking_angle_is_listed_only_where_it_is_not_retails_usual():
     r20 = MT.Ride(1, "Blanchy", "ground", 7, 250127, 990005, "x.mdx", ["", "", "", ""], bank=20.0)
     r45 = MT.Ride(2, "Gryphon", "flying", 8, 250128, 990006, "y.mdx", ["", "", "", ""], bank=45.0)
     assert MT.state_table([r20, r45]).decode().splitlines()[1:] == ["250127\tbank\t20"]
+
+
+# -- a folder patch above the mounts' (the Class Builder's patch-S) ------------------------------
+TOP_TABLES = ("Spell", "SpellIcon", "SkillLineAbility", "CreatureDisplayInfo", "CreatureModelData", "SoundEntries")
+
+
+def _class_patch(client, tables: dict | None = None, name="patch-S.MPQ", own=MT.ID_BASE):
+    """Another tool's folder patch above the mounts': whole copies of the tables (``tables``, else the client's
+    stock ones) with rows of its own - a class spell and its icon at ``own`` (by default the first id the mounts
+    would take)."""
+    root = client / "Data" / name / "DBFilesClient"
+    root.mkdir(parents=True, exist_ok=True)
+    t = dict(tables or _tables())
+    spell = DBCFile.from_bytes(t["Spell"])
+    assert spell.find_by_id(own) is None and DBCFile.from_bytes(t["SpellIcon"]).find_by_id(own) is None
+    row = list(spell.find_by_id(23229))
+    row[0], row[MT.SPELL_NAME] = own, spell.add_string("Tiger Palm")
+    spell.add_record(row)
+    t["Spell"] = spell.to_bytes()
+    icon = DBCFile.from_bytes(t["SpellIcon"])
+    icon.add_record([own, icon.add_string("Interface\\Icons\\Monk_TigerPalm")])
+    t["SpellIcon"] = icon.to_bytes()
+    for n in TOP_TABLES:
+        (root / f"{n}.dbc").write_bytes(t[n])
+    return root
+
+
+def _top(built):
+    (folder, got), = built.tops.items()
+    return folder, got, {t: DBCFile.from_bytes(d) for t, d in got["tables"].items()}
+
+
+def test_a_folder_patch_above_gets_the_mounts_rows_in_its_copies(tmp_path):
+    src, lf, cat, entries = _setup(tmp_path)
+    client = _client(tmp_path)
+    _class_patch(client)
+    built = MP.build(entries, cat, src, str(client), RP.PATCH, str(tmp_path / "data"), lf, lambda m: None)
+    r = built.rides[0]
+    assert r.id != MT.ID_BASE and r.icon != MT.ID_BASE                  # the class's ids above aren't taken
+    folder, got, top = _top(built)
+    assert folder.endswith("patch-S.MPQ") and got["label"] == "Data\\patch-S.MPQ (folder)"
+    assert sorted(got["tables"]) == sorted(TOP_TABLES)                 # what it holds; the rest stay in the patch
+    spell, mine = top["Spell"], DBCFile.from_bytes(built.tables["Spell"])
+    assert spell.get_string(spell.find_by_id(MT.ID_BASE)[MT.SPELL_NAME]) == "Tiger Palm"   # its own row kept
+    assert mine.find_by_id(MT.ID_BASE) is None and spell.find_by_id(23229) is not None
+    a, b = spell.find_by_id(r.id), mine.find_by_id(r.id)               # the mount's row as the patch has it
+    assert [v for i, v in enumerate(a) if i not in MT.SPELL_STRINGS] == [v for i, v in enumerate(b) if i not in MT.SPELL_STRINGS]
+    assert spell.get_string(a[MT.SPELL_NAME]) == "Albino Drake"
+    icon = top["SpellIcon"]
+    assert icon.get_string(icon.find_by_id(MT.ID_BASE)[1]) == "Interface\\Icons\\Monk_TigerPalm"
+    assert icon.find_by_id(r.icon) is not None
+    sla = DBCFile.from_bytes(built.tables["SkillLineAbility"]).find_by_id(r.id)      # no strings: the same row
+    assert top["SkillLineAbility"].find_by_id(r.id) == sla is not None
+    cmd = top["CreatureModelData"]
+    assert cmd.get_string(cmd.find_by_id(r.id)[2]) == r.model_path and top["CreatureDisplayInfo"].find_by_id(r.id)
+    assert got["rows"]["Spell"] == [r.id] and r.id in got["rows"]["CreatureDisplayInfo"]
+    assert got["was"]["Spell"] == MP._fingerprint(os.path.join(folder, "DBFilesClient", "Spell.dbc"))
+
+
+def test_a_mount_taken_out_leaves_the_copy_above_too(tmp_path):
+    src, lf, cat, entries = _both(tmp_path)
+    client = _client(tmp_path)
+    data = str(tmp_path / "data")
+    first = MP.build(entries, cat, src, str(client), RP.PATCH, data, lf, lambda m: None)
+    drake, horse = first.rides
+    write_archive(str(client / "Data" / RP.PATCH), {RP.MANIFEST: b"{}", **{f"DBFilesClient\\{t}.dbc": d
+                                                                            for t, d in first.tables.items()}})
+    _class_patch(client, first.tables, own=310000)     # the Class Builder built it over the patch: both mounts in it
+    again = MP.build(entries[:1], cat, src, str(client), RP.PATCH, data, lf, lambda m: None)
+    assert again.rides[0].id == drake.id
+    _folder, _got, top = _top(again)
+    assert top["Spell"].find_by_id(drake.id) and not top["Spell"].find_by_id(horse.id)
+    assert top["Spell"].find_by_id(310000) is not None and top["SpellIcon"].find_by_id(310000)   # the class's rows stay
+    for t in ("SkillLineAbility", "CreatureDisplayInfo", "CreatureModelData"):
+        assert top[t].find_by_id(drake.id) and not top[t].find_by_id(horse.id)
+    kits = MT.load_ids(data)["sounds"]
+    held = {r[0] for r in top["SoundEntries"].records}
+    assert kits["95692"] not in held and {kits["230502"], kits["7001"]} <= held   # the horse's aggro went, the drake's stay
+
+
+def test_a_packed_patch_above_still_stops_the_build_and_a_higher_folder_does_not(tmp_path):
+    src, lf, cat, entries = _setup(tmp_path)
+    client = _client(tmp_path, {"patch-S.MPQ": {"DBFilesClient\\Spell.dbc": _tables()["Spell"]}})
+    with pytest.raises(ValueError, match="packed one can't"):
+        MP.build(entries, cat, src, str(client), RP.PATCH, str(tmp_path / "data"), lf, lambda m: None)
+    _class_patch(client, name="patch-V.MPQ")           # a folder above it: the client reads that copy instead
+    built = MP.build(entries, cat, src, str(client), RP.PATCH, str(tmp_path / "data"), lf, lambda m: None)
+    assert [g["label"] for g in built.tops.values()] == ["Data\\patch-V.MPQ (folder)"]
+
+
+def test_the_patch_as_a_folder_is_not_its_own_base(tmp_path):
+    src, lf, cat, entries = _both(tmp_path)
+    client = _client(tmp_path)
+    data = str(tmp_path / "data")
+    first = MP.build(entries, cat, src, str(client), RP.PATCH, data, lf, lambda m: None)
+    own = client / "Data" / RP.PATCH / "DBFilesClient"            # an install into the folder MPQ
+    own.mkdir(parents=True)
+    for t, d in first.tables.items():
+        (own / f"{t}.dbc").write_bytes(d)
+    again = MP.build(entries[:1], cat, src, str(client), RP.PATCH, data, lf, lambda m: None)
+    assert not DBCFile.from_bytes(again.tables["Spell"]).find_by_id(first.rides[1].id)   # the horse's row went
+    assert again.tops == {}
+
+
+def test_install_puts_the_copies_in_and_undo_takes_them_back(tmp_path, monkeypatch):
+    src, lf, cat, entries = _setup(tmp_path)
+    client = _client(tmp_path)
+    folder = _class_patch(client)
+    other = tmp_path / "other client"
+    other.mkdir()
+    os.link(folder / "Spell.dbc", other / "Spell.dbc")                  # the x64 clients' Data: hard links
+    before = {t: (folder / f"{t}.dbc").read_bytes() for t in TOP_TABLES}
+    src.raw_table = lambda name: b"WDC5" + bytes(152) + struct.pack("<I", RP.TABLES[name]) + bytes(16)
+    src.parse = lambda name, data: []
+    d = DR.Direct(str(tmp_path / "data"), lf)
+    d.client, d.source, d.mount_catalog = str(client), src, (lambda: cat)
+    monkeypatch.setattr(J, "wow_running", lambda: False)
+    assert d.go(entries, C.plan_basket({}, entries))
+    r = d.mount_built.rides[0]
+    spell = DBCFile.from_bytes((folder / "Spell.dbc").read_bytes())
+    assert spell.find_by_id(r.id) and spell.find_by_id(MT.ID_BASE)               # the mount's row, the class's row
+    assert (other / "Spell.dbc").read_bytes() == before["Spell"]                   # the other client's copy untouched
+    rec = d.last_install()
+    top = rec["top_rows"]["patch-S.MPQ"]
+    assert sorted(top["tables"]) == sorted(TOP_TABLES) and r.id in top["added"]["Spell"]
+    assert (tmp_path / "data").exists() and os.path.isfile(os.path.join(rec["backup"], "top", "patch-S.MPQ",
+                                                                       "DBFilesClient", "Spell.dbc"))
+    assert MP.top_rows_gone(rec) == []
+    assert not any("hidden by an archive above" in line for line in d.lines)    # carried, not hidden
+    assert any("also in Data\\patch-S.MPQ (folder)" in line for line in d.lines)
+    assert d.undo()
+    assert {t: (folder / f"{t}.dbc").read_bytes() for t in TOP_TABLES} == before    # as it was
+
+    # installed again, then the Class Builder builds patch-S over it: Undo keeps that build, the mount's rows out
+    assert d.go(entries, C.plan_basket({}, entries))
+    rec = d.last_install()
+    rebuilt = DBCFile.from_bytes((folder / "Spell.dbc").read_bytes())
+    row = list(rebuilt.find_by_id(23229))
+    row[0] = 310001
+    rebuilt.add_record(row)
+    (folder / "Spell.dbc").write_bytes(rebuilt.to_bytes())
+    assert MP.top_rows_gone(rec) == []                                     # it still has the mount's rows
+    (folder / "CreatureDisplayInfo.dbc").write_bytes(before["CreatureDisplayInfo"])   # one built without them
+    assert MP.top_rows_gone(rec) == ["Data\\patch-S.MPQ (folder)"]
+    assert d.undo()
+    spell = DBCFile.from_bytes((folder / "Spell.dbc").read_bytes())
+    assert spell.find_by_id(310001) and spell.find_by_id(MT.ID_BASE) and not spell.find_by_id(r.id)
+    assert (folder / "SoundEntries.dbc").read_bytes() == before["SoundEntries"]     # unchanged since: its backup
+
+
+def test_a_copy_changed_after_the_build_is_left_alone(tmp_path):
+    src, lf, cat, entries = _setup(tmp_path)
+    client = _client(tmp_path)
+    folder = _class_patch(client)
+    built = MP.build(entries, cat, src, str(client), RP.PATCH, str(tmp_path / "data"), lf, lambda m: None)
+    (folder / "Spell.dbc").write_bytes(_tables()["Spell"])                     # built again meanwhile
+    said, record = [], {}
+    assert MP.place_top_rows(built.tops, str(tmp_path / "backup"), record, said.append) == ["Data\\patch-S.MPQ (folder)"]
+    assert (folder / "Spell.dbc").read_bytes() == _tables()["Spell"] and "Spell" not in record["top_rows"]["patch-S.MPQ"]["tables"]
+    assert any("Spell.dbc changed after the build" in s for s in said)
+    assert DBCFile.from_bytes((folder / "SkillLineAbility.dbc").read_bytes()).find_by_id(built.rides[0].id)

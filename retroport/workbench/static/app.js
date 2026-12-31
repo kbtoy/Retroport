@@ -915,6 +915,8 @@ function renderKit() {
     `(a race package installed again?): its new spell, creature and sound rows are hidden until you Install again.`);
   if (st.mount_icons_gone) notes.push(`<span class="warn">!</span> ${st.mount_icons_gone.join(", ")} was replaced after your ` +
     `mounts went in (another install?): the items that teach them show a red question mark until you Install again.`);
+  if (st.mount_rows_gone) notes.push(`<span class="warn">!</span> ${st.mount_rows_gone.join(", ")} was built again ` +
+    `without your mounts' rows (another tool?): those mounts don't show in the game until you Install again.`);
   if (st.mounts && !st.mount_problem) notes.push(`${plural(st.mounts, "mount")}: retail's own models, in the same patch. ` +
     "Each is a spell, its creature with retail's sounds and the item that teaches it (retail's icon) - in the SQL to apply.");
   if (st.stats && st.stats.without) notes.push(`<span class="warn">!</span> ${st.stats.without} of ${plural(st.stats.pieces, "piece")} ` +

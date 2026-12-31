@@ -17,7 +17,8 @@ so Install hands it those as they are:
   client's (3.3.5's own spell models) under a retroport\\ folder (``glows.relocate``), so 3.3.5's
   spells and enchants keep theirs;
 * the basket's mounts (``mountpack``, route "direct"): retail's own models in their own folder and
-  their sounds, the client's spell, creature and sound tables with their rows (in the same patch),
+  their sounds, the client's spell, creature and sound tables with their rows (in the same patch, and
+  in a folder patch's copies above it - the Class Builder's patch-S, backed up: ``mountpack.place_top_rows``),
   their items' bag icons (rows in the item display table on top - an older tool's item patch,
   backed up: ``mountpack.place_item_rows``), and their SQL (``retail-direct-mounts.sql``).
 
@@ -907,13 +908,21 @@ class Direct:
                 record["added"].append(dest)
             shutil.copy2(patch, dest)
             self.say(f"   installed {name}")
-        self.check_shadowed(name)
         built = self.mount_built
+        carried: set[str] = set()                    # the patch's tables whose rows are in a copy above it too
         if built is not None and mounts:
             try:                                     # the mount items' bag icons: in an older item patch, say
-                MP.place_item_rows(self.client, name, built.rides, built.item_ids, backup, record, self.say)
+                if MP.place_item_rows(self.client, name, built.rides, built.item_ids, backup, record, self.say):
+                    carried.add(f"DBFilesClient\\{MT.ITEM_TABLE}.dbc")
             except Exception as e:                   # the record is still saved: Undo works
                 self.say(f"!! the mount items' icons: {type(e).__name__}: {e}")
+            try:                                     # the mounts' rows in a folder patch's copies above (patch-S)
+                MP.place_top_rows(built.tops, backup, record, self.say)
+            except Exception as e:
+                self.say(f"!! the mounts' rows above {name}: {type(e).__name__}: {e}")
+            carried |= {f"DBFilesClient\\{t}.dbc" for top in (record.get("top_rows") or {}).values()
+                        for t in top.get("tables") or {}}
+        self.check_shadowed(name, carried)
         cache = os.path.join(os.path.dirname(data.rstrip("\\/")), "Cache")
         if os.path.isdir(cache):
             shutil.rmtree(cache, ignore_errors=True)
@@ -1079,15 +1088,17 @@ class Direct:
             fh.write("\n".join(lines) + ("\n" if lines else ""))
         return path
 
-    def check_shadowed(self, name: str) -> list[tuple[str, str]]:
+    def check_shadowed(self, name: str, carried: set[str] | frozenset = frozenset()) -> list[tuple[str, str]]:
         """The files of the installed patch the client takes from an archive above it instead (each
         such archive named once, with a few of its files) - a whole table another tool put higher
         up hides this patch's rows. The path tables count only for a client that reads the top copy
-        alone; one that reads them all (``retailpack.merges_path_tables``) finds this patch's too."""
+        alone; one that reads them all (``retailpack.merges_path_tables``) finds this patch's too.
+        ``carried``: tables whose rows Install put in the copy above as well (the mounts')."""
         from ..mpq import ClientData
         data = self.cfg.client_data
         merges = RP.merges_path_tables(self.client) is not False
         skip = {RP.MODEL_PATHS.lower(), RP.TEXTURE_PATHS.lower(), RP.MANIFEST.lower()} if merges else {RP.MANIFEST.lower()}
+        skip |= {f.lower() for f in carried}
         try:
             listed = self.installed_files(os.path.join(data, name))
             cd = ClientData(self.client, top=name)
@@ -1148,6 +1159,8 @@ class Direct:
         for p in rec.get("added", []):
             J.remove_any(p)
             self.say(f"   client: removed {p}")
+        if rec.get("top_rows"):                      # the mounts' rows in a folder patch above (patch-S)
+            MP.undo_top_rows(rec, backup, self.say)
         os.replace(os.path.join(backup, "install.json"), os.path.join(backup, "install.json.undone"))
         self.say(f"Undone. Clear the client's Cache folder; the SQL rows stay (without the patch {edition.CLIENT_NAME} "
                  "draws them without a model).")

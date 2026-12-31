@@ -233,6 +233,15 @@ The patch holds whole copies of the client's spell, creature and sound tables, m
 under it. If another patch under it changes them afterwards - a race package installed again into
 `patch-H.MPQ` - the Install page says so: Install again, or that patch's new rows stay hidden.
 
+The client reads each table from the highest patch that has one, so another tool's patch above
+Install's that holds those tables - the Class Builder's `patch-S.MPQ` folder, say - would hide the
+mounts. When it's a folder patch, Install adds the mounts' rows to its copies too, the way you'd edit
+the top copy by hand: its own rows stay, a mount you took out of the basket goes, and each table is
+backed up first. A tool that builds that patch again over Install's keeps the mounts (it reads their
+rows from Install's patch); if it ever drops them, the Install page says so: Install again. Undo puts
+a table back as it was, or - when the other tool built it again since - keeps that build and takes
+out the rows the install added. A packed `.MPQ` above can't take the rows: Install stops and names it.
+
 The items' bag icons are rows of the client's item display table. When an older tool's item patch
 holds that table above Install's (`patch-Y.MPQ`, say), Install adds those rows to it, backing it up
 first; Undo puts it back. If another install replaces that patch later, the Install page says the
@@ -267,8 +276,12 @@ icons went with it: Install again.
 - **Items are level 1 with no stats** - give them stats in **Stats** and Install again (the Install
   page says how many pieces still have none).
 - **No 3D preview** - the preview needs WebGL 2; update your graphics driver.
-- **A mount's tables are hidden by patch-X** - an archive above Install's patch holds the client's
-  spell, creature or sound tables, so the mounts' rows would never show; Install stops and names it.
+- **"... holds the client's spell, creature or sound tables above patch-Q.MPQ"** - a packed archive above
+  Install's patch holds those tables, so the mounts' rows would never show, and Install can't add them
+  to a packed archive. Move it below `patch-Q.MPQ`, or make it a folder patch (a folder there gets the
+  rows in its copies).
+- **"... was built again without your mounts' rows"** - another tool rebuilt the folder patch above
+  Install's from somewhere else: those mounts don't show until you Install again.
 - **A mount's item shows a red question mark** - its icon row was in a patch another install
   replaced since (the Install page says which): Install again.
 - **A mount is quieter than in retail** - 3.3.5 plays up to 10 files per sound (retail's footsteps

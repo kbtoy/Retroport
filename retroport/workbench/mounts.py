@@ -17,13 +17,18 @@ type (MountTypeXCapability -> MountCapability) can. In 3.3.5 a mount is:
   3.3.5 one - each of its sound kits a SoundEntries row with retail's .ogg files (the client's FMOD
   plays Ogg Vorbis; ``race.sounds`` does the same for a race's voice), its footsteps by terrain
   (FootstepTerrainLookup) where 3.3.5 hasn't got them; a mounted player sounds like the mount;
+* the sound of mounting up: retail's spell visual plays it (its cast and impact events' kits' SoundKit
+  effects: ``cast_sounds``) where the template spell's would play the template's (a horse's neigh). A mount
+  gets a SpellVisual and a SpellVisualKit row of its own (its id): the template's, playing retail's first
+  sound, and a second one, which retail plays with it, in an impact kit of its own (``Ride.impact_kit``);
 * an item that teaches it (spell 483 "Learning", then the mount spell), named as retail's own, its
   bag icon retail's (an ItemDisplayInfo row of its own: ``with_item_displays``).
 
 The client tables are whole files: Install's patch carries each with the client's rows (as the
-patch finds them) plus the mounts', so it must outrank every archive holding one of them
-(``TABLES``). The item display table is the exception - an older tool's item patch may hold it
-above the mounts' (``mountpack.place_item_rows`` adds the rows to whichever archive is on top). Ids come from
+patch finds them) plus the mounts'. A folder patch above it holding one of them (``TABLES``) - the
+Class Builder's patch-S, say - gets the mounts' rows in its copy too (``mountpack.place_top_rows``);
+a packed archive there can't, and the build stops. The item display table may also sit in an older
+tool's packed item patch above the mounts' (``mountpack.place_item_rows`` adds the rows to it). Ids come from
 one registry (``<data>/mount-ids.json``) so a mount keeps its spell, creature and item ids from
 install to install - players keep the mounts they learned.
 """
@@ -38,11 +43,11 @@ import time
 from collections import defaultdict
 from dataclasses import dataclass, field
 
-CATALOG_VERSION = 7
+CATALOG_VERSION = 8
 SOURCE_TABLES = ("Mount", "MountXDisplay", "MountTypeXCapability", "MountCapability", "CreatureDisplayInfo",
                  "CreatureModelData", "CreatureDisplayInfoGeosetData", "SpellMisc", "ItemEffect", "ItemXItemEffect",
                  "ItemSearchName", "CreatureSoundData", "FootstepTerrainLookup", "SoundKit", "SoundKitEntry",
-                 "SpellVisualKitEffect", "SpellVisualKitModelAttach", "SpellVisualEffectName", "GradientEffect",
+                 "SpellVisualKitEffect", "SpellVisualKitModelAttach", "SpellXSpellVisual", "SpellVisualEvent", "SpellVisualEffectName", "GradientEffect",
                  "DissolveEffect", "TextureBlendSet", "ParticleColor")
 SOURCES = {0: "Drop", 1: "Quest", 2: "Vendor", 3: "Profession", 4: "Pet battle", 5: "Achievement", 6: "World event",
            7: "Promotion", 8: "Trading card game", 9: "Shop", 10: "Discovery", 11: "Trading Post"}
@@ -52,7 +57,7 @@ FLIES = 0x2                                 # MountCapability.Flags: the capabil
 # the client tables a mount adds rows to (Install's patch must be their highest holder), and the
 # item display table (Install's patch carries it, but another may hold it above - see the module doc)
 TABLES = ("Spell", "SpellIcon", "SkillLineAbility", "CreatureDisplayInfo", "CreatureModelData", "SoundEntries",
-          "CreatureSoundData", "FootstepTerrainLookup")
+          "CreatureSoundData", "FootstepTerrainLookup", "SpellVisual", "SpellVisualKit")
 ITEM_TABLE = "ItemDisplayInfo"
 # A display's particle colours (CreatureDisplayInfo.ParticleColorID): the client gives a model's emitters
 # of colour slot 11-13 the row's start, middle and end colours (CCharacterComponent's ReplaceParticleColor;
@@ -63,10 +68,14 @@ ITEM_TABLE = "ItemDisplayInfo"
 PARTICLE_TABLE = "ParticleColor"
 PARTICLE_FIELDS = 10
 TEMPLATE_SPELL = {"ground": 23229, "flying": 32242}         # Swift Brown Steed, Swift Blue Gryphon
+# A ground mount at the normal pace (a basket entry's "pace": "normal"): 60% like the stock Brown Horse,
+# the mounts a racial vendor sells beside the swift ones (Riding 75, level 20)
+NORMAL_SPELL = 458                                          # Brown Horse
 TEMPLATE_MODEL = {"ground": "creature\\ridinghorse\\ridinghorse.mdx", "flying": "creature\\drakemount\\drakemount.mdx"}
 ITEM_ICONS = {"ground": ("ability_mount_ridinghorse", "inv_misc_key_14"),
               "flying": ("ability_mount_drake_proto", "ability_mount_gryphon_01", "inv_misc_key_14")}
 RIDING = {"ground": (150, 40), "flying": (300, 70)}          # RequiredSkillRank (Riding 762), RequiredLevel
+NORMAL_RIDING = (75, 20)
 LEARNING = 483                                              # the stock "Learning" spell items teach with
 MOUNT_SKILL = 777                                           # SkillLine "Mounts" (the spellbook's Mounts tab)
 FOLDER = "creature\\retroport\\"            # every mount file goes under it: no stock file is replaced
@@ -95,6 +104,16 @@ ID_BASE, ITEM_BASE = 250000, 990000
 SPELL_FIELDS = 234
 SPELL_MISC_1, SPELL_ICON, SPELL_ACTIVE_ICON = 110, 133, 134
 SPELL_NAME, SPELL_SUBTEXT, SPELL_DESCRIPTION, SPELL_AURA_TEXT = 136, 153, 170, 187
+SPELL_VISUAL = 131                           # SpellVisualID[0]
+# SpellVisual (32 fields: 1 PrecastKit, 2 CastKit, 3 ImpactKit) and SpellVisualKit (38: 1 StartAnimID,
+# 2 AnimID, 15 SoundID, 17-20 CharProc)
+SV_FIELDS, SV_CAST, SV_IMPACT = 32, 2, 3
+KIT_FIELDS, KIT_SOUND = 38, 15
+NO_KIT = [0, 0xFFFFFFFF, 0xFFFFFFFF] + [0] * 14 + [0xFFFFFFFF] * 4 + [0] * 17      # no animation, no effect
+# retail's SpellVisualEvent.StartEvent: the spell's cast (3) and its impact (6) - the kits that play on mounting
+# up (precast 1 and the aura's end 8 are retail's shared mount kits, as 3.3.5's own are)
+CAST_EVENTS = (3, 6)
+SOUND_KIT_EFFECT = 5                         # SpellVisualKitEffect.EffectType: a SoundKit
 # CreatureModelData (28 fields) and CreatureDisplayInfo (16)
 CMD_NAME, CMD_SCALE, CMD_COLLISION, CMD_MOUNT_HEIGHT, CMD_GEOBOX, CMD_EFFECT_SCALES, CMD_MISSILE = 2, 4, 14, 16, 17, 23, 25
 CDI_FIELDS, CMD_FIELDS = 16, 28
@@ -308,7 +327,10 @@ def build_catalog(src, log=lambda m: None) -> MountCatalog:
                            "dissolve": kit_dissolves.get(c.get("StateSpellVisualKitID") or 0),
                            "bank": c.get("MountMaxBankingAngle"),
                            "particle": particle_colors.get(c.get("ParticleColorID") or 0)}
-    sounds = sound_bundle(t, {v["sound"] for v in displays.values() if v["sound"]})
+    casts = cast_sounds(t, {r[F["spell"]] for r in mounts if r[F["spell"]]})
+    sounds = sound_bundle(t, {v["sound"] for v in displays.values() if v["sound"]},
+                          {k for ks in casts.values() for k in ks})
+    sounds["casts"] = {str(r[0]): casts[r[F["spell"]]] for r in mounts if r[F["spell"]] in casts}
     log(f"{src.spec.label}: {len(mounts)} mounts, {len(sounds['kits'])} sound kits ({time.time() - t0:.0f} s)")
     return MountCatalog(src.key, src.build, mounts, displays, sounds)
 
@@ -467,12 +489,45 @@ def state_table(rides: list[Ride]) -> bytes | None:
             + "\r\n".join(lines) + "\r\n").encode("utf-8")
 
 
-def sound_bundle(t: dict[str, list], rows: set[int]) -> dict:
+def cast_sounds(t: dict[str, list], spells: set[int]) -> dict[int, list[int]]:
+    """The sound kits retail plays as each of ``spells`` is cast - its visual's cast and impact
+    events' kits' SoundKit effects, in order - {spell: [kit, ...]} (an empty list: its visual plays
+    none; a spell without a visual is left out). Of a spell's visuals: the one every player sees (no
+    condition), of the lowest priority."""
+    pick: dict[int, tuple] = {}
+    for i, r in t.get("SpellXSpellVisual") or []:
+        s = r.get("SpellID")
+        if s not in spells or r.get("DifficultyID"):
+            continue
+        rank = (bool(r.get("CasterPlayerConditionID") or r.get("ViewerPlayerConditionID") or
+                     r.get("CasterUnitConditionID") or r.get("ViewerUnitConditionID")), r.get("Priority") or 0, i)
+        if s not in pick or rank < pick[s][0]:
+            pick[s] = (rank, r.get("SpellVisualID") or 0)
+    visuals = {v for _r, v in pick.values() if v}
+    kits_of: dict[int, list] = defaultdict(list)
+    for i, e in t.get("SpellVisualEvent") or []:
+        if e.get("SpellVisualID") in visuals and e.get("StartEvent") in CAST_EVENTS and e.get("SpellVisualKitID"):
+            kits_of[e["SpellVisualID"]].append((CAST_EVENTS.index(e["StartEvent"]), i, e["SpellVisualKitID"]))
+    want = {k for v in kits_of.values() for _o, _i, k in v}
+    sounds_of: dict[int, list] = defaultdict(list)
+    for i, f in t.get("SpellVisualKitEffect") or []:
+        if f.get("ParentSpellVisualKitID") in want and f.get("EffectType") == SOUND_KIT_EFFECT and f.get("Effect"):
+            sounds_of[f["ParentSpellVisualKitID"]].append((i, f["Effect"]))
+    out = {}
+    for s, (_rank, v) in pick.items():
+        if v:
+            kits = [k for _o, _e, kit in sorted(kits_of.get(v, [])) for _i, k in sorted(sounds_of.get(kit, []))]
+            out[s] = list(dict.fromkeys(kits))
+    return out
+
+
+def sound_bundle(t: dict[str, list], rows: set[int], extra=frozenset()) -> dict:
     """The sounds of retail's CreatureSoundData ``rows``, as the catalog keeps them (string keys,
     as JSON has them): {"rows": {row: {"kits": {3.3.5 column: kit}, "footstep": CreatureFootstepID}},
     "footsteps": {footstep: [[TerrainSoundID, kit, splash kit], ...]}, "kits": {kit: [SoundType,
     volume, flags, min distance, cutoff, EAXDef, [[FileDataID, frequency], ...]]}} - every kit a row
-    or footstep names that has files."""
+    or footstep names that has files, and the kits of ``extra`` (the mounts' sounds of mounting up;
+    ``build_catalog`` adds them as "casts": {mount: [kit, ...]})."""
     from ..race.sounds import CSD_KIT_COLUMNS
     out_rows, kits = {}, set()
     for i, r in t.get("CreatureSoundData") or []:
@@ -493,6 +548,7 @@ def sound_bundle(t: dict[str, list], rows: set[int]) -> dict:
             sound, splash = r.get("SoundID") or 0, r.get("SoundIDSplash") or 0
             steps.setdefault(str(r["CreatureFootstepID"]), []).append([r.get("TerrainSoundID", -1), sound, splash])
             kits |= {sound, splash}
+    kits |= set(extra)
     kits.discard(0)
     files: dict[int, list] = {}
     for i, e in t.get("SoundKitEntry") or []:
@@ -613,7 +669,7 @@ def allocate(ids: dict, mount_id: int, taken: dict[str, set], items_taken: set) 
     got = ids["mounts"].get(key)
     if got:
         return got
-    mine = {v.get("id") for v in ids["mounts"].values()}
+    mine = {v.get("id") for v in ids["mounts"].values()} | {v.get("kit") for v in ids["mounts"].values()}
     n = ID_BASE
     while n in mine or any(n in s for s in taken.values()):
         n += 1
@@ -651,6 +707,19 @@ def footstep_id(ids: dict, footstep: int, terrain: int, taken: set) -> int:
     return _kept(ids["footsteps"], f"{footstep}:{terrain}", taken)
 
 
+def impact_kit_id(ids: dict, mount_id, taken: set) -> int:
+    """The SpellVisualKit id of the mount's impact kit (its second sound of mounting up), kept with its
+    other ids: none of the mounts' own ids (their cast kits) nor ``taken``."""
+    got = ids["mounts"][str(mount_id)]
+    if "kit" not in got:
+        mine = {v.get("id") for v in ids["mounts"].values()} | {v.get("kit") for v in ids["mounts"].values()}
+        n = ID_BASE
+        while n in mine or n in taken:
+            n += 1
+        got["kit"] = n
+    return got["kit"]
+
+
 def display_id(ids: dict, mount_id: int, taken: set) -> int:
     """The ItemDisplayInfo id of the mount's item (its bag icon), kept with its other ids."""
     got = ids["mounts"][str(mount_id)]
@@ -668,7 +737,8 @@ def owned_ids(ids: dict) -> dict[str, set[int]]:
     mounts = {int(v["id"]) for v in ids["mounts"].values() if v.get("id")}
     return {"SoundEntries": set(ids["sounds"].values()), "FootstepTerrainLookup": set(ids["footsteps"].values()),
             "CreatureSoundData": mounts, ITEM_TABLE: {int(v["display"]) for v in ids["mounts"].values() if v.get("display")},
-            PARTICLE_TABLE: mounts}
+            PARTICLE_TABLE: mounts, "SpellVisual": mounts,
+            "SpellVisualKit": mounts | {int(v["kit"]) for v in ids["mounts"].values() if v.get("kit")}}
 
 
 # -- a mount as the client and server get it ------------------------------------------------------
@@ -703,6 +773,25 @@ class Ride:
     bank: float | None = None                    # retail's MountMaxBankingAngle (degrees; 45 the usual)
     particle: list[int] | None = None            # its ParticleColor row's nine colours (``PARTICLE_TABLE``; None: none)
     way: dict | None = None                      # a colourway of the mount (colourway.js): a mount of its own
+    pace: str = ""                               # "normal": a 60% ground mount (NORMAL_SPELL); "": the swift one
+    cast_sounds: list[int] | None = None         # SoundEntries ids of its sounds of mounting up (None: the template's visual)
+    impact_kit: int = 0                          # its impact kit's id (its second sound of mounting up; 0: none)
+
+    @property
+    def own_visual(self) -> bool:
+        return self.cast_sounds is not None
+
+    @property
+    def normal(self) -> bool:
+        return self.pace == "normal" and self.kind == "ground"
+
+    @property
+    def template_spell(self) -> int:
+        return NORMAL_SPELL if self.normal else TEMPLATE_SPELL[self.kind]
+
+    @property
+    def riding(self) -> tuple[int, int]:
+        return NORMAL_RIDING if self.normal else RIDING[self.kind]
 
 
 @dataclass
@@ -713,7 +802,7 @@ class Sounds:
 
 
 def description(r: Ride) -> str:
-    text = f"Summons and dismisses a rideable {r.name}.  This is a very fast mount."
+    text = f"Summons and dismisses a rideable {r.name}.  This is a {'fast' if r.normal else 'very fast'} mount."
     return text + ("  It flies where flying is allowed." if r.kind == "flying" else "")
 
 
@@ -726,7 +815,27 @@ def spell_row(spell, template: list[int], r: Ride) -> list[int]:
     row[SPELL_NAME] = spell.add_string(r.name)
     row[SPELL_SUBTEXT] = 0
     row[SPELL_DESCRIPTION] = spell.add_string(description(r))
+    if r.own_visual:
+        row[SPELL_VISUAL] = r.id
     return row
+
+
+def visual_rows(template_visual: list[int] | None, template_kit: list[int] | None, r: Ride) -> list[list[int]]:
+    """``r``'s SpellVisual row and its kits' rows: the template spell's visual (its precast kit, the shared
+    one) with a cast kit of its own - the template's (its animation) playing retail's first sound of
+    mounting up, or none - and for a second sound an impact kit of its own playing it."""
+    sounds = list(r.cast_sounds or [])
+    visual = list(template_visual) if template_visual and len(template_visual) == SV_FIELDS else [0] * SV_FIELDS
+    visual[0], visual[SV_CAST] = r.id, r.id
+    kit = list(template_kit) if template_kit and len(template_kit) == KIT_FIELDS else list(NO_KIT)
+    kit[0], kit[KIT_SOUND] = r.id, sounds[0] if sounds else 0
+    out = [visual, kit]
+    if len(sounds) > 1 and r.impact_kit:
+        visual[SV_IMPACT] = r.impact_kit
+        impact = list(NO_KIT)
+        impact[0], impact[KIT_SOUND] = r.impact_kit, sounds[1]
+        out.append(impact)
+    return out
 
 
 def model_row(cmd, template: list[int] | None, r: Ride) -> list[int]:
@@ -815,7 +924,9 @@ def client_tables(base: dict[str, bytes], rides: list[Ride], icons: dict[int, st
     """Each table of ``TABLES`` (and ``ITEM_TABLE``) as the client has it (``base``) with the mounts'
     rows - a row with one of their ids (``owned``: every id the registry gave, by table) is theirs
     from an earlier install and goes. ``icons``: SpellIcon id -> path, the new icons; ``sounds``:
-    the SoundEntries and FootstepTerrainLookup rows."""
+    the SoundEntries and FootstepTerrainLookup rows. ``owned`` may name rows of Spell,
+    SkillLineAbility, SpellIcon, CreatureDisplayInfo and CreatureModelData too (a copy above Install's
+    patch: ``mountpack.build``'s ``tops``); the patch's own base drops only the mounts' own there."""
     from ..dbc import DBCFile
     from ..race.sounds import Voice, add_sound_entries
     sounds, owned = sounds or Sounds(), owned or {}
@@ -823,25 +934,51 @@ def client_tables(base: dict[str, bytes], rides: list[Ride], icons: dict[int, st
     if spell.field_count != SPELL_FIELDS:
         raise ValueError(f"Spell.dbc has {spell.field_count} fields - not a 3.3.5 client's")
     by_spell = {row[0]: row for row in spell.records}
-    templates = {k: by_spell.get(v) for k, v in TEMPLATE_SPELL.items()}
-    missing = [f"{k} {TEMPLATE_SPELL[k]}" for k, v in templates.items() if v is None and any(r.kind == k for r in rides)]
+    templates = {r.template_spell: by_spell.get(r.template_spell) for r in rides}
+    missing = [str(k) for k, v in templates.items() if v is None]
     if missing:
         raise ValueError(f"the client's Spell.dbc has no stock mount spell to copy ({', '.join(missing)})")
     ours = {r.id for r in rides}
-    spell.records = [row for row in spell.records if row[0] not in ours]
+
+    def mine(table: str) -> set[int]:
+        return ours | owned.get(table, set())
+
+    spell.records = [row for row in spell.records if row[0] not in mine("Spell")]
     for r in rides:
-        spell.add_record(spell_row(spell, templates[r.kind], r))
+        spell.add_record(spell_row(spell, templates[r.template_spell], r))
+
+    visual_tables = {}
+    if "SpellVisual" in base and "SpellVisualKit" in base:
+        sv = DBCFile.from_bytes(base["SpellVisual"])
+        svk = DBCFile.from_bytes(base["SpellVisualKit"])
+        if sv.field_count != SV_FIELDS or svk.field_count != KIT_FIELDS:
+            raise ValueError("the client's SpellVisual/SpellVisualKit aren't 3.3.5's layout")
+        stock_visuals = {row[0]: row for row in sv.records}
+        stock_kits = {row[0]: row for row in svk.records}
+        sv.records = [row for row in sv.records if row[0] not in mine("SpellVisual")]
+        kits_ours = mine("SpellVisualKit") | {r.impact_kit for r in rides if r.impact_kit}
+        svk.records = [row for row in svk.records if row[0] not in kits_ours]
+        for r in rides:
+            if r.own_visual:
+                tv = stock_visuals.get(templates[r.template_spell][SPELL_VISUAL])
+                made = visual_rows(tv, stock_kits.get(tv[SV_CAST]) if tv else None, r)
+                sv.add_record(made[0])
+                for row in made[1:]:
+                    svk.add_record(row)
+        visual_tables = {"SpellVisual": sv.to_bytes(), "SpellVisualKit": svk.to_bytes()}
+    elif any(r.own_visual for r in rides):
+        raise ValueError("a mount has its own sound of mounting up but the client's SpellVisual tables weren't read")
 
     sla = DBCFile.from_bytes(base["SkillLineAbility"])
     stock = {row[2]: row for row in sla.records if row[1] == MOUNT_SKILL}
-    sla.records = [row for row in sla.records if row[0] not in ours]
+    sla.records = [row for row in sla.records if row[0] not in mine("SkillLineAbility")]
     for r in rides:
-        row = list(stock.get(TEMPLATE_SPELL[r.kind]) or [0, MOUNT_SKILL, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0])
+        row = list(stock.get(r.template_spell) or stock.get(TEMPLATE_SPELL[r.kind]) or [0, MOUNT_SKILL, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0])
         row[0], row[2] = r.id, r.id
         sla.add_record(row)
 
     icon = DBCFile.from_bytes(base["SpellIcon"])
-    icon.records = [row for row in icon.records if row[0] not in icons]
+    icon.records = [row for row in icon.records if row[0] not in set(icons) | owned.get("SpellIcon", set())]
     for i, path in sorted(icons.items()):
         icon.add_record([i, icon.add_string(path)])
 
@@ -849,8 +986,8 @@ def client_tables(base: dict[str, bytes], rides: list[Ride], icons: dict[int, st
     cmd = DBCFile.from_bytes(base["CreatureModelData"])
     if cdi.field_count != CDI_FIELDS or cmd.field_count != CMD_FIELDS:
         raise ValueError("the client's CreatureDisplayInfo/CreatureModelData aren't 3.3.5's layout")
-    cdi.records = [row for row in cdi.records if row[0] not in ours]
-    cmd.records = [row for row in cmd.records if row[0] not in ours]
+    cdi.records = [row for row in cdi.records if row[0] not in mine("CreatureDisplayInfo")]
+    cmd.records = [row for row in cmd.records if row[0] not in mine("CreatureModelData")]
     for r in rides:
         cmd.add_record(model_row(cmd, r.template_model, r))
         cdi.add_record(display_row(cdi, r))
@@ -875,7 +1012,7 @@ def client_tables(base: dict[str, bytes], rides: list[Ride], icons: dict[int, st
         ftl.add_record(list(row))
     out = {"Spell": spell.to_bytes(), "SkillLineAbility": sla.to_bytes(), "SpellIcon": icon.to_bytes(),
            "CreatureDisplayInfo": cdi.to_bytes(), "CreatureModelData": cmd.to_bytes(), "SoundEntries": se.to_bytes(),
-           "CreatureSoundData": csd.to_bytes(), "FootstepTerrainLookup": ftl.to_bytes()}
+           "CreatureSoundData": csd.to_bytes(), "FootstepTerrainLookup": ftl.to_bytes(), **visual_tables}
     if ITEM_TABLE in base:
         out[ITEM_TABLE] = with_item_displays(base[ITEM_TABLE], rides, owned.get(ITEM_TABLE, set()))
     if base.get(PARTICLE_TABLE):
@@ -1005,7 +1142,7 @@ def mount_sql(tables: dict[str, bytes], rides: list[Ride], owned: dict[str, list
                              "spellcooldown_1", "spellcategorycooldown_1", "spellid_2", "spelltrigger_2",
                              "spellcooldown_2", "spellcategorycooldown_2", "description"),
            [[r.item, 15, 5, -1, r.item_name or r.name, r.item_display, min(max(r.quality, 0), 7), 1, 1,
-             RIDING[r.kind][1], RIDING[r.kind][1], 762, RIDING[r.kind][0], -1, -1, LEARNING, 0, -1, -1, -1, r.id, 6,
+             r.riding[1], r.riding[1], 762, r.riding[0], -1, -1, LEARNING, 0, -1, -1, -1, r.id, 6,
              -1, -1, "Teaches you how to summon this mount."] for r in rides])
     lines.append("-- a GM learns one without its item:  " + "  ".join(f".learn {r.id}" for r in rides[:6]) +
                  ("  ..." if len(rides) > 6 else ""))

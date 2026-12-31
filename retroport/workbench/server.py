@@ -508,6 +508,10 @@ class Workbench:
             if gone:
                 st["mount_icons_gone"] = gone
                 st["installed"] = False
+            lost = MP.top_rows_gone(last)
+            if lost:
+                st["mount_rows_gone"] = lost
+                st["installed"] = False
         src = self.sources.get("retail")
         if st["mounts"] and (src is None or src.spec.kind != "local"):
             st["mount_problem"] = "Mounts are made from your own retail install: set Retail items to \"My own install\" in Settings."

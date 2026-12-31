@@ -517,8 +517,9 @@ Placeholders ("[PH] ...") count only with the page's test-mounts box, or when it
   client's `ParticleColor.dbc` under the mount's own id, and its CreatureDisplayInfo.ParticleColorID
   names it. The client gives a model's emitters of colour slot 11-13 those colours
   (CharacterComponent.cpp `ReplaceParticleColor`); without them the Molten Cormaera's six flame
-  emitters lost theirs. Only stock locale archives hold the table, below Install's patch. An archive
-  above it holding the table leaves the colours out, with a note, and the mount still goes in;
+  emitters lost theirs. Only stock locale archives hold the table, below Install's patch. A packed
+  archive above it holding the table leaves the colours out, with a note, and the mount still goes in
+  (a folder patch's copy gets them: the copies above, below);
 - CreatureModelData - the stock row of the same model stem (an old mount), else the kind's
   (RidingHorse / DrakeMount) for footprints and blood, with retail's size fields and
   ModelName `creature\retroport\...\<stem>.mdx`;
@@ -532,6 +533,15 @@ Placeholders ("[PH] ...") count only with the page's test-mounts box, or when it
   gets retail's rows for terrains 0..TerrainTypeSounds' highest id (the client sizes its array by
   that - a higher one would write past it), else the template's. The model's own events ($FL0/$FR0
   footfalls, $FSD, $WNG, $FD1-5) play those columns;
+- the sound of mounting up - 3.3.5 plays it from the spell's visual (its cast kit's SoundID), so the
+  template spell's would play the template's (the Brown Horse's `HorseSummon`). The catalog keeps each
+  mount's retail kits (`mounts.cast_sounds`: of the spell's SpellXSpellVisual everyone sees, the
+  SoundKit effects of its cast (3) and impact (6) events' kits; precast and the aura's end are retail's
+  shared kits, as 3.3.5's) as `sounds["casts"]`. A mount gets a SpellVisual row with its id (the
+  template's: the shared precast kit) and a SpellVisualKit row with its id (the template's cast kit:
+  its animation) playing retail's first sound; a second, which retail plays with it, goes in an impact
+  kit of its own (`mount-ids.json`'s `kit`). Retail's visual with no sound: silent. A catalog read
+  before (no "casts") or a spell with no visual keeps the template's;
 - ItemDisplayInfo - the item's own row (`mounts.with_item_displays`): the stock mount item's
   (ITEM_ICONS - its GroupSoundIndex) showing retail's icon. The icon file goes in the patch unless
   the client under it has one of that name.
@@ -539,7 +549,7 @@ Placeholders ("[PH] ...") count only with the page's test-mounts box, or when it
 One number per mount from 250000 is its spell, display, model data, sound data, SkillLineAbility row
 and creature (`mounts.allocate`: the first no client table and no other mount uses); its item entry
 from 990000, reserved in `item-ids.json` (which the earlier Workbench's projects also kept their ids in). `<data>\mount-ids.json`
-also keeps the item's ItemDisplayInfo id (`display`), SpellIcon ids, SoundEntries ids per retail kit
+also keeps the item's ItemDisplayInfo id (`display`), its impact kit's id (`kit`), SpellIcon ids, SoundEntries ids per retail kit
 (`sounds`), FootstepTerrainLookup ids per footstep and terrain (`footsteps`) - a row with one of them
 in the base is an earlier install's and goes (`mounts.owned_ids`) - and `owned`, the (id, marker)
 pairs the SQL wrote, deleted first next time.
@@ -558,18 +568,42 @@ Install copies (marked "sound": no path-table rows). The model and everything it
 relocated listfile paths as path-table rows - the x64 client finds skins, animations and skeletons by
 name beside the model - and the display's skins under their TextureVariation names.
 
-**The patch**: Install adds the files, path rows and tables to its patch (`patch-Q.MPQ`). `build` stops when an archive above the patch
-(by name rank, whether or not the patch is there yet) holds one of `mounts.TABLES`. The status
+**The patch**: Install adds the files, path rows and tables to its patch (`patch-Q.MPQ`). The base is
+the client with the patch itself (packed, or a folder MPQ - `mountpack._named`) and everything above it
+set aside (`mountpack._client`). `build` stops when a packed archive above the patch (by name rank,
+whether or not the patch is there yet) is the highest holder of one of `mounts.TABLES`. The status
 compares the basket's mounts with the last install's `mounts`, and `mountpack.stale` names a lower
 archive holding a table that is newer than the installed patch (a race package installed again; the
 item display table only while no archive above holds one).
+
+**The copies above** (asked 2026-11-16: the Class Builder's `Data\patch-S.MPQ\` folder holds Spell,
+SpellIcon, SkillLineAbility, CreatureDisplayInfo, CreatureModelData, SoundEntries and ItemDisplayInfo
+above patch-Q, and the client reads only the highest copy of a DBC): for each table whose highest holder
+above the patch is a folder patch, `build` also makes that folder's copy with the mounts' rows
+(`Built.tops`) - `mounts.client_tables` run over it, so the rows come out as the patch's (strings added
+to its block). What goes from that copy first: the rows the patch as it stands added over the base (an
+earlier install's, which a tool building the copy over the patch took in - so a mount taken out of the
+basket leaves it too) and the rows the registry names in the tables `owned_ids` covers. Every other row
+of the copy is another tool's: kept, and its ids taken (`allocate`, icons, sounds, footsteps, item
+displays never use them). Measured on the user's client (three mounts, the Class Builder's Monk build
+over patch-Q): each of the six copies came out with the same rows as patch-S held, its 383 Spell and
+24 SkillLineAbility rows (251731+, right after the mounts') kept, the mounts' rows field for field the
+patch's. `mountpack.place_top_rows` (at install, after the patch is in) backs each table up into the
+install's `top\<folder>\DBFilesClient\`, writes the copy in its place (a new file: a hard link's other
+client keeps its own) unless the table changed after the build, and keeps `top_rows` in the record
+(folder -> path, label, per table its size and mtime, the ids it added, every id of the mounts' rows
+in it). `check_shadowed` leaves those tables out. Undo (`undo_top_rows`) puts a table back from the
+backup when it is as the install wrote it; one built again since keeps that build with the added ids
+taken out. `mountpack.top_rows_gone` tells the page when a copy changed since and lost the mounts' rows
+(`mount_rows_gone`). A tool that builds the folder again over the patch (the Class Builder reads the
+client with its own patch set aside) keeps the mounts.
 
 **The items' rows** (`mountpack.place_item_rows`, after the patch is in): the patch carries
 ItemDisplayInfo too, but an older tool's item patch may hold it above (both test clients: the earlier
 Workbench's kit patch, patch-Y).
 The rows go into the archive the client reads it from when that outranks the patch - a packed
-`Data\patch-<x>.MPQ` (a folder or another archive can't take them: `build` then gives the items a
-stock icon) - with every row of the registry's display ids replaced. The archive is backed up into the
+`Data\patch-<x>.MPQ` (a folder patch's copy is one of the copies above; another archive can't take
+them: `build` then gives the items a stock icon) - with every row of the registry's display ids replaced. The archive is backed up into the
 install's record unless the same install placed it (its own record covers it), then copied,
 the copy given the table (`mpq.add_files`) and put in place of the original (a hard link's other
 client keeps its own). The record keeps `item_rows` (archive -> size and mtime) and `item_ids`:
