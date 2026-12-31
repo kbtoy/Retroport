@@ -13,6 +13,18 @@ Retroport Workbench stands on other people's work. Thank you to everyone below.
   MIT license covers retroport's changes only, the rest remains Blizzard's. They belong to the
   repository's command-line race tools (`retroport glue`) and are left out of Workbench releases.
 
+## The client, in a release built with it
+
+A Workbench release built with `--client` (`packaging/build_release.py`) also carries the client it
+installs into, in `client\`: Ultra WoW's program, built from the Ultra WoW client source - a fork of
+**[Furioz's wowdecomp-dx11](https://github.com/Furioz420/wowdecomp-dx11)** with his native
+**WarcraftXL** modules, on **[wowdecomp](https://github.com/SatyPardus/wowdecomp)**, a reconstruction
+of Blizzard's 3.3.5a client program. Its GPL-3.0 parts (WarcraftXL's modules, the CoAVolFog fog, the
+water module) mean the source of that exact build goes with it, in `client\source\`; `client\licenses\`
+holds the licence texts of everything built into it (Jolt Physics, NVRHI, Dear ImGui, AMD FidelityFX,
+xvidcore and the rest) and of Microsoft's redistributable `dxbcSigner.dll`. The client's program is
+not under retroport's MIT license.
+
 ## Code adapted into retroport
 
 Parts of retroport are adapted from **[Conjure](https://github.com/TheDaveCalaz/Conjure)** by TheDaveCalaz

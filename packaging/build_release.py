@@ -8,13 +8,21 @@ run, and a zip of it.
       README.txt, THIRD_PARTY_NOTICES.md, licenses/
 
 It downloads Python's embeddable package from python.org and the dependencies' wheels from PyPI,
-at the versions pinned below (the ones the workbench is tested with). It never contains anything of
-Blizzard's: game data comes from wago.tools or the user's own installs at run time, and
+at the versions pinned below (the ones the workbench is tested with). It never contains Blizzard's
+art or game data: game data comes from wago.tools or the user's own installs at run time, and
 the glue screen files (retroport/glue/ui, modified from Blizzard's UI code) are left out.
+
+With --client it also carries the client the edition installs into (``edition.CLIENT_PRODUCT``), in
+client\\: its program from a game folder and the files beside it that it loads, the licences of what's
+built into it, and the source it was built from (--client-source, a git checkout), which its GPL-3
+parts oblige to go with it. The program must be a build in that checkout's bin\\Win, byte for byte,
+and the checkout must have no uncommitted change, so the source is the program's own. That program
+is reconstructed from Blizzard's 3.3.5a Wow.exe (client\\README.txt says so).
 
 The folder is checked before it's zipped: its own Python imports the workbench and starts it.
 
 usage:  python packaging/build_release.py [--out dist]
+        python packaging/build_release.py --client GAME_FOLDER --client-source CHECKOUT [--out dist]
         python packaging/build_release.py --launcher-only     (the launcher exe in this checkout,
                                                               running the pythonw on PATH)
 """
@@ -27,6 +35,7 @@ import json
 import os
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import time
@@ -36,7 +45,8 @@ import zipfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
 sys.path.insert(0, REPO)
-from retroport.workbench.edition import NAME  # noqa: E402  (the edition names its release)
+from retroport.workbench import edition as ED  # noqa: E402  (the edition names its release and its client)
+from retroport.workbench.edition import NAME  # noqa: E402
 PYTHON = "3.14.2"                                       # the embeddable package (its x.y names the wheels)
 # its sha256 (the file python.org's downloads API gives MD5 85a5dcd0350f7ca4e2876295b0b281e3 for)
 PYTHON_SHA256 = "f05e28d161c6b15af64a7cb7f08b4a22b3a6b03eee71baee24ea557b3bdd5798"
@@ -146,6 +156,186 @@ def notices(dest: str) -> None:
     shutil.copy2(os.path.join(HERE, "README.txt"), os.path.join(dest, "README.txt"))
 
 
+# A client release's licence texts: the files so named in the checkout's ThirdParty\ and WXL\ (what's
+# built into the program), and these beside them - CoAVolFog's README holds its GPL-3 section 7
+# permission to combine it with the WoW client, which its NOTICE.txt says goes with it.
+LICENCE_NAMES = ("license", "licence", "copying", "notice")
+LICENCE_ALSO = ("WXL/vendor/coa-vfog/README.md",)
+
+
+def sha256(path: str) -> str:
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            h.update(block)
+    return h.hexdigest()
+
+
+def pe_arch(path: str) -> str:
+    """What Windows runs a program as (x64, x86), from its PE header."""
+    with open(path, "rb") as fh:
+        head = fh.read(1 << 16)
+    pe = struct.unpack_from("<I", head, 0x3C)[0] if head[:2] == b"MZ" and len(head) >= 0x40 else -1
+    if pe < 0 or head[pe:pe + 4] != b"PE\0\0":
+        return "not a program"
+    machine = struct.unpack_from("<H", head, pe + 4)[0]
+    return {0x8664: "x64", 0x14C: "x86", 0xAA64: "arm64"}.get(machine, hex(machine))
+
+
+def git(tree: str, *args: str, raw: bool = False):
+    out = subprocess.run(["git", "-C", tree, *args], capture_output=True)
+    if out.returncode != 0:
+        raise SystemExit(f"git {' '.join(args)} in {tree}: {out.stderr.decode(errors='replace').strip()}")
+    return out.stdout if raw else out.stdout.decode("utf-8", errors="replace")
+
+
+def signer_licence(tree: str, signer: str) -> str:
+    """The licence of the dxbcSigner.dll beside the client: the Microsoft package's that the checkout's
+    builds took it from (CMake's WXL_DX11_SIGNER_DLL), found by the dll's bytes."""
+    digest = sha256(signer)
+    build = os.path.join(tree, "build")
+    for sub in sorted(os.listdir(build)) if os.path.isdir(build) else ():
+        cache = os.path.join(build, sub, "CMakeCache.txt")
+        if not os.path.isfile(cache):
+            continue
+        for line in open(cache, encoding="utf-8", errors="replace"):
+            if line.startswith("WXL_DX11_SIGNER_DLL:"):
+                dll = line.split("=", 1)[1].strip()
+                if os.path.isfile(dll) and sha256(dll) == digest:
+                    package = os.path.dirname(dll)                 # <package>\build\native\bin\<arch>
+                    for _ in range(4):
+                        package = os.path.dirname(package)
+                    lic = os.path.join(package, "LICENSE.md")
+                    if os.path.isfile(lic):
+                        return lic
+    raise SystemExit(f"{signer} isn't the dxbcSigner.dll any build in {tree} used, so its licence (Microsoft's, "
+                     "which lets it be passed on) can't be found to go with it")
+
+
+def client(dest: str, folder: str, tree: str) -> dict:
+    """The client in ``dest``: its program (``edition.CLIENT_EXE`` in the game folder ``folder``) and the files
+    beside it that it loads, the licences of what's built into it, and the source it was built from (``tree``)."""
+    exe = os.path.join(folder, ED.CLIENT_EXE)
+    if not os.path.isfile(exe):
+        raise SystemExit(f"no {ED.CLIENT_EXE} in {folder}")
+    arch = pe_arch(exe)
+    if arch != ED.CLIENT_ARCH:
+        raise SystemExit(f"{exe} is a {arch} program - {NAME} carries the {ED.CLIENT_ARCH} one")
+    # the source going with it must be its own: a build in the checkout's bin\Win with its bytes, and no
+    # uncommitted change in the checkout (the source is its last commit)
+    bins = os.path.join(tree, "bin", "Win")
+    size, digest = os.path.getsize(exe), sha256(exe)
+    built = [f for f in (sorted(os.listdir(bins)) if os.path.isdir(bins) else ())
+             if f.lower().endswith(".exe") and os.path.getsize(os.path.join(bins, f)) == size
+             and sha256(os.path.join(bins, f)) == digest]
+    if not built:
+        raise SystemExit(f"{exe} isn't a build in {bins} (no program there has its bytes): the source going "
+                         "with it wouldn't be its own")
+    changed = git(tree, "status", "--porcelain", "--untracked-files=no").strip()
+    if changed:
+        raise SystemExit(f"{tree} has uncommitted changes - the source going with the client is its last commit, "
+                         f"so commit them, or build the client from a clean checkout:\n{changed}")
+    commit = git(tree, "rev-parse", "HEAD").strip()
+    when = git(tree, "log", "-1", "--format=%ci", commit).strip()
+    stamp = time.strftime("%Y-%m-%d %H:%M", time.localtime(os.path.getmtime(os.path.join(bins, built[0]))))
+    say(f"  {ED.CLIENT_EXE}: {size:,} bytes, {arch}, = {built[0]} in {bins} (built {stamp}); "
+        f"source {commit[:10]} ({when})")
+    os.makedirs(dest)
+    shutil.copy2(exe, os.path.join(dest, ED.CLIENT_EXE))
+    tracked = [p for p in git(tree, "ls-files", "-z").split("\0") if p]
+    by_name = {os.path.basename(p).lower(): p for p in tracked}
+    for name in ED.CLIENT_SIDE_FILES:
+        # the checkout's own build of it when it has one (bin\Win), so its source is the one going with it
+        src = os.path.join(bins, name)
+        if not os.path.isfile(src):
+            src = os.path.join(folder, name)
+        if not os.path.isfile(src):
+            raise SystemExit(f"no {name} in {bins} or {folder}: {ED.CLIENT_EXE} loads it")
+        if name.lower().endswith(".dll") and pe_arch(src) != ED.CLIENT_ARCH:
+            raise SystemExit(f"{src} is a {pe_arch(src)} dll - {ED.CLIENT_EXE} is {ED.CLIENT_ARCH}")
+        if name.lower() in by_name:                         # a file of the source's own: as committed
+            committed = git(tree, "show", f"{commit}:{by_name[name.lower()]}", raw=True)
+            with open(src, "rb") as fh:
+                here = fh.read()
+            if committed.replace(b"\r\n", b"\n") != here.replace(b"\r\n", b"\n"):   # (checkouts may turn \n to \r\n)
+                raise SystemExit(f"{src} isn't the source's {by_name[name.lower()]} as committed")
+        say(f"  {name}: from {os.path.dirname(src)}")
+        shutil.copy2(src, os.path.join(dest, name))
+    lic = os.path.join(dest, "licenses")
+    texts = [p for p in tracked if p.startswith(("ThirdParty/", "WXL/")) and (
+             p in LICENCE_ALSO or "/licenses/" in p.lower() or os.path.basename(p).lower().startswith(LICENCE_NAMES))]
+    for path in texts:
+        out = os.path.join(lic, *path.split("/"))
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        with open(out, "wb") as fh:
+            fh.write(git(tree, "show", f"{commit}:{path}", raw=True))
+    if "dxbcSigner.dll" in ED.CLIENT_SIDE_FILES:
+        shutil.copy2(signer_licence(tree, os.path.join(folder, "dxbcSigner.dll")),
+                     os.path.join(lic, "dxbcSigner-LICENSE.md"))
+    say(f"  licences: {len(texts) + 1} texts")
+    name = f"{ED.CLIENT_PRODUCT.replace(' ', '-')}-source-{commit[:10]}"
+    source = os.path.join(dest, "source", name + ".zip")
+    os.makedirs(os.path.dirname(source))
+    git(tree, "archive", "--format=zip", f"--prefix={name}/", "-o", source, commit)
+    say(f"  source: {source} ({os.path.getsize(source):,} bytes)")
+    info = {"commit": commit, "when": when, "source": os.path.relpath(source, dest)}
+    with open(os.path.join(dest, "README.txt"), "w", encoding="utf-8", newline="\r\n") as fh:
+        fh.write(client_readme(info))
+    return info
+
+
+def client_readme(info: dict) -> str:
+    exe, title = ED.CLIENT_EXE, ED.CLIENT_PRODUCT
+    beside = ", ".join(ED.CLIENT_SIDE_FILES)
+    # the source holds xvidcore's library as built, not its source: where that is (GPL-2)
+    xvid = ("\nXvidDecoder.dll plays the game's cinematics with xvidcore 1.3.7 (GPL-2: licenses\\ThirdParty\\\n"
+            "xvidcore\\licenses\\xvid.txt), built with ShiftMediaProject's Visual Studio project; xvidcore's\n"
+            "source is at https://www.xvid.com and https://github.com/ShiftMediaProject/xvid.\n"
+            if "XvidDecoder.dll" in ED.CLIENT_SIDE_FILES else "")
+    return f"""{title}
+{'=' * len(title)}
+
+{exe} is {title}: the World of Warcraft 3.3.5a (12340) client program
+rebuilt from source - retail's items, models and their physics drawn natively, through Windows'
+own Direct3D 11. This one is built from commit {info['commit'][:10]} of its source ({info['when']}).
+
+
+Setting it up
+-------------
+1. It runs on your own 3.3.5a game folder (the one with Wow.exe and Data\\). Copy that folder first
+   if you want to keep one as it is.
+2. Copy {exe} and the files beside it here into that game folder, next to Wow.exe:
+   {beside}. (Not licenses\\ or source\\: those are for reading.)
+3. Start {exe}. If Windows says VCRUNTIME140.dll or MSVCP140.dll is missing, install
+   Microsoft's Visual C++ 2015-2022 Redistributable ({ED.CLIENT_ARCH}):
+   {ED.CLIENT_VCREDIST}
+4. In the Workbench's Settings, choose that game folder.
+
+It reads the game folder's Data\\ and WTF\\ the way Wow.exe does, and leaves Wow.exe as it is.
+
+
+Source and licences
+-------------------
+{info['source'].replace('/', chr(92))} is the source this program was built from
+(commit {info['commit']}).
+
+Parts of it are under the GNU General Public License, version 3: the native WarcraftXL modules by
+Furioz (WXL\\), the CoAVolFog fog and the water module. So the source goes with the program: pass
+this folder on whole, the source with it, under the GPL-3's terms. licenses\\ holds those texts and
+the licences of the other code built into it (Jolt Physics, NVRHI, Dear ImGui, AMD FidelityFX and the
+rest), by where each sits in the source. dxbcSigner.dll is Microsoft's, passed on under
+licenses\\dxbcSigner-LICENSE.md.
+{xvid}
+Built on wowdecomp (https://github.com/SatyPardus/wowdecomp), a reconstruction of the 3.3.5a client
+program, and on Furioz's wowdecomp-dx11 and WarcraftXL (https://github.com/Furioz420/wowdecomp-dx11).
+
+
+Not affiliated with or endorsed by Blizzard Entertainment. The program is reconstructed from
+Blizzard's 3.3.5a Wow.exe; it carries no Blizzard art, sound or game data - those come from your own
+game folder. World of Warcraft is a trademark of Blizzard Entertainment.
+"""
+
+
 def check(dest: str) -> None:
     """The folder's own Python imports the workbench and serves its page."""
     py = os.path.join(dest, "runtime", "python.exe")
@@ -187,9 +377,14 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--out", default=os.path.join(REPO, "dist"))
     ap.add_argument("--launcher-only", action="store_true")
+    ap.add_argument("--client", metavar="GAME_FOLDER",
+                    help=f"carry the client too: {ED.CLIENT_EXE} and the files beside it from this game folder")
+    ap.add_argument("--client-source", metavar="CHECKOUT", help="the client's source: the git checkout it was built in")
     a = ap.parse_args()
     if os.name != "nt":
         raise SystemExit("the release is built on Windows (its launcher, its Python)")
+    if bool(a.client) != bool(a.client_source):
+        raise SystemExit("--client and --client-source go together: the client's source goes with it")
     work = os.path.join(a.out, "work")
     os.makedirs(work, exist_ok=True)
     if a.launcher_only:
@@ -214,11 +409,19 @@ def main() -> int:
     say("app:")
     app(os.path.join(dest, "app"), ver)
     notices(dest)
+    if a.client:
+        say(f"client ({ED.CLIENT_PRODUCT}):")
+        client(os.path.join(dest, "client"), a.client, a.client_source)
+        with open(os.path.join(dest, "README.txt"), "a", encoding="utf-8") as fh:
+            fh.write(f"\n\nThe client\n----------\nThis release carries {ED.CLIENT_PRODUCT} too, in client\\: "
+                     f"{ED.CLIENT_EXE}, which goes into your own\n3.3.5a game folder. client\\README.txt says how "
+                     "to set it up, and where its source and licences are.\n")
     say("launcher:")
     launcher(os.path.join(dest, f"{NAME}.exe"), work)
     say("check:")
     check(dest)
-    archive = os.path.join(a.out, f"{NAME.replace(' ', '-')}-{ver}-win64.zip")
+    kind = "-with-client" if a.client else ""
+    archive = os.path.join(a.out, f"{NAME.replace(' ', '-')}-{ver}{kind}-win64.zip")
     say(f"zip: {archive}")
     with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for d, _dirs, files in os.walk(dest):
