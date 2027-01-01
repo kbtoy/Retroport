@@ -38,6 +38,7 @@ import json
 import mimetypes
 import os
 import re
+import stat
 import threading
 import time
 import traceback
@@ -66,6 +67,8 @@ STATIC = os.path.join(os.path.dirname(__file__), "static")
 SETTINGS_PATH = os.path.join(os.path.expanduser("~"), ".retroport", edition.SETTINGS_FILE)
 PORT = edition.PORT
 RACES_CACHE = "races-1.json"                # the race list kept between starts (Workbench.races); a new name when its form changes
+BODY_VERSION = 1                             # the character bodies kept between starts (Workbench.body); up when their form changes between releases
+ITEMS_CACHE = "client-items-1.json"         # the client's item ids kept between starts (Workbench._client_items)
 RACES_WAIT = 90.0                           # seconds the race list waits for the sources to load (their builds are its key)
 
 
@@ -265,7 +268,7 @@ class Workbench:
                 self.in_client = set()
                 if client and os.path.isdir(client):
                     try:
-                        self.in_client = C.client_item_ids(client)
+                        self.in_client = self._client_items(client)
                         self.say(f"3.3.5 client: {len(self.in_client)} item ids")
                     except Exception as e:
                         self.say(f"3.3.5 client: {e}")
@@ -313,13 +316,43 @@ class Workbench:
                     self.say(f"{self.sources[key].spec.label} {cat.build}: {len(cat.mounts)} mounts")
                 except Exception as e:
                     self.say(f"{self.sources[key].spec.label} mounts: {e}")
+            self.open_installs("bfa")
             try:                                          # the Stats step's numbers, ready before they're asked for
                 self.client_options()
             except Exception as e:
                 self.say(f"Stats step: {e}")
 
+    def _client_items(self, client: str) -> set[int]:
+        """C.client_item_ids, kept on disk while the client's archives are the same: reading them unpacks the tables
+        of every archive, two to three seconds on a client of fifty, before any item could be browsed."""
+        path = os.path.join(self.settings.data_dir, "cache", ITEMS_CACHE)
+        key = hashlib.sha1(json.dumps([ITEMS_CACHE, *self._client_stamps()]).encode()).hexdigest()
+        got = J.load_json(path, None)
+        if isinstance(got, dict) and got.get("key") == key and isinstance(got.get("ids"), list) and got["ids"]:
+            return set(got["ids"])
+        ids = C.client_item_ids(client)
+        try:
+            J.save_json(path, {"key": key, "ids": sorted(ids)})
+        except OSError:
+            pass
+        return ids
+
+    def open_installs(self, *keys: str) -> None:
+        """Local installs opened ahead of the first click: with everything else kept from the last start nothing
+        else opened them, and that click waited for it. Retail's while the catalogs load; BfA's (the bodies not
+        kept yet, art that retail lacks) at their end."""
+        for key in keys:
+            src = self.reader(key)
+            if src is None or src.spec.kind != "local":
+                continue
+            try:
+                src.open()
+            except Exception:                            # load() says what is wrong with a source
+                pass
+
     def start(self) -> None:
         threading.Thread(target=self.load, name="catalogs", daemon=True).start()
+        threading.Thread(target=self.open_installs, args=("retail",), name="installs", daemon=True).start()
 
     # -- the Stats step ------------------------------------------------------------------
     def reference(self) -> dict:
@@ -700,21 +733,25 @@ class Workbench:
                         "sources": {k: self.displays(k).prefixes.get(p, 0) for k in self.catalogs}})
         return out
 
-    def _races_key(self) -> str:
-        """What the race list is made of, as a fingerprint: the client folder, its wxl-races.cfg, its archives
-        (Data and its locale folders; in a folder archive, its DBFilesClient and character folders), the
-        sources and their builds."""
+    def _client_stamps(self) -> list:
+        """What the client is, as sizes and times: its folder, its wxl-races.cfg, its archives (Data and its locale
+        folders; in a folder archive, its DBFilesClient and character folders and the tables read from it here). A
+        folder counts by its time alone: Windows gives a folder's size as 0 at one start and 4096 at the next with
+        nothing in it changed (enUS\\Documentation did, 2026-12-31), and every such start made the race list
+        again - ten seconds the first click waited for."""
         def stamp(p):
             try:
                 st = os.stat(p)
-                return [st.st_size, st.st_mtime_ns]
+                return [0 if stat.S_ISDIR(st.st_mode) else st.st_size, st.st_mtime_ns]
             except OSError:
                 return None
-        parts: list = [RACES_CACHE, edition.KEY, os.path.normcase(self.settings.client or "")]
         client = self.settings.client
+        parts: list = [os.path.normcase(client or "")]
         if client and os.path.isdir(client):
             parts.append(stamp(os.path.join(client, CH.RACES_CFG)))
             data = os.path.join(client, "Data")
+            inside = ["DBFilesClient", "character"] + [os.path.join("DBFilesClient", f"{t}.dbc") for t in
+                                                       ("Item", "ChrRaces", "CharBaseInfo")]
             try:
                 roots = [data] + [os.path.join(data, d) for d in sorted(os.listdir(data))
                                   if len(d) == 4 and os.path.isdir(os.path.join(data, d))]
@@ -723,9 +760,15 @@ class Workbench:
                         p = os.path.join(root, n)
                         parts.append([os.path.relpath(p, data), stamp(p)])
                         if os.path.isdir(p) and n.lower().endswith(".mpq"):
-                            parts += [[n, sub, stamp(os.path.join(p, sub))] for sub in ("DBFilesClient", "character")]
+                            parts += [[n, sub, stamp(os.path.join(p, sub))] for sub in inside]
             except OSError:
                 pass
+        return parts
+
+    def _races_key(self) -> str:
+        """What the race list is made of, as a fingerprint: the client (``_client_stamps``), the sources and
+        their builds."""
+        parts: list = [RACES_CACHE, edition.KEY, *self._client_stamps()]
         for k in sorted(self.catalogs):
             parts.append([k, self.catalogs[k].build, self._specs[k].kind if k in self._specs else ""])
         return hashlib.sha1(json.dumps(parts, default=str).encode()).hexdigest()
@@ -896,6 +939,43 @@ class Workbench:
         return out
 
     def body(self, race: str, sex: int, posture: str = "") -> dict:
+        """A race's body (``_make_body``), kept on disk between starts: it takes opening BfA and reading seven of
+        its tables, about seven seconds, and is the same until a build changes - or, for a posture whose model
+        is the client's own, until the client does (``_races_key``)."""
+        r = next((x for x in self.races() if x["key"] == race.lower()), None)
+        if r is None:                                   # a source's own race id: not kept
+            return self._make_body(race, sex, posture)
+        choice = next((m for n, _l, m in CH.POSTURES.get((r["key"], sex), []) if n == posture), None)
+        try:
+            of = "retail" if not r["bfa"] and r["retail"] else "bfa"
+            key = [BODY_VERSION, app_info()["version"], of, self.reader(of).build, r["bfa"] or r["retail"], sex,
+                   self._races_key() if choice and choice[0] != "bfa" else ""]
+        except Exception:
+            return self._make_body(race, sex, posture)
+        path = os.path.join(self.settings.data_dir, "cache", "bodies",
+                            f"{r['key']}-{int(bool(sex))}-{posture if choice else 'default'}.json.gz")
+        try:
+            with gzip.open(path, "rt", encoding="utf-8") as fh:
+                got = json.load(fh)
+            if got["key"] == key:
+                return got["body"]
+        except (OSError, EOFError, ValueError, KeyError, TypeError):
+            pass
+        out = self._make_body(race, sex, posture)
+        if choice and not out.get("posture"):           # its model couldn't be read this time: try again next time
+            return out
+        try:
+            text = json.dumps({"key": key, "body": out}, separators=(",", ":"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = f"{path}.{threading.get_ident()}.part"
+            with gzip.open(tmp, "wt", encoding="utf-8", compresslevel=3) as fh:
+                fh.write(text)
+            os.replace(tmp, path)
+        except (OSError, TypeError, ValueError):
+            pass
+        return out
+
+    def _make_body(self, race: str, sex: int, posture: str = "") -> dict:
         """A race's body: BfA's (in a posture of CH.POSTURES, else the first), else retail's own (Earthen)."""
         r = next((x for x in self.races() if x["key"] == race.lower()), None)
         if r is not None and not r["bfa"] and r["retail"]:

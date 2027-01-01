@@ -139,7 +139,7 @@ def _fake(tmp_path, client="", build="12.1.5.70391", state="ready"):
     wb._chr_races = chr_races
     wb.displays = lambda key: types.SimpleNamespace(prefixes={"hu": 1, "or": 2, "sc": 5})
     wb.say = wb.said.append
-    for name in ("races", "_make_races", "_races_key", "_posture_model", "race_ids", "client_files"):
+    for name in ("races", "_make_races", "_races_key", "_client_stamps", "_posture_model", "race_ids", "client_files"):
         setattr(wb, name, types.MethodType(getattr(S.Workbench, name), wb))
     return wb
 

@@ -309,8 +309,8 @@ client's patch-T models - their skeletons found by name, as they're not in the F
 it has the list) is worked out once at a time under `_races_lock`, after the sources have loaded (it waits up
 to `RACES_WAIT` for them: their builds are part of its key), by `load` at start, and kept in
 `cache\races-1.json` under a fingerprint (`_races_key`: the client folder, its `wxl-races.cfg`, every archive
-in Data and its locale folders - for a folder archive its DBFilesClient and character folders - the sources
-and their builds). Measured 2026-11-15 on the user's x64 client (49 archives, the class port's patch-S
+in Data and its locale folders - for a folder archive its DBFilesClient and character folders, and the tables
+read from it here - the sources and their builds; `_client_stamps`). Measured 2026-11-15 on the user's x64 client (49 archives, the class port's patch-S
 folder): the first list took 26 s (ClientData opened twice, each decrypting every archive's tables, and the
 upright undead's skeleton parsed just to see it was there); now 15 s on a start with nothing kept, 3 s
 (the sources loading) after. A user's x64 Workbench showed no preview: each item waited on that first list.
@@ -318,6 +318,36 @@ Before a client folder is chosen, or when its tables can't be read, the list is 
 (`character.stock_races`) - without it a first-run Workbench had none, and the page's fallback Human failed
 with "no race 'hu'". `mpq.MPQ` keeps each archive's decrypted tables for the process (`_TABLES`, by path, file
 id, size and time: about 15 MB for a whole client), so opening a client's archives again costs nothing.
+
+### What a start waits for (0.7.5)
+
+"This takes forever to load anything now" (2026-12-31): the first item after a start took 16 to 20 seconds to
+show on a body, the ones after it under one. Measured on the user's x64 client with the installs on a hard disk,
+icons and textures not cached yet, the click 4 s after the list showed:
+
+| | 0.7.4 | 0.7.5's first start | 0.7.5 after that |
+|---|---|---|---|
+| the item list | 3.3 s | 0.9 s | 1.1 s |
+| the first item on a body, from its click | 16.3 s | 12.4 s | 5.3 s |
+
+- **The race list was made again at every start.** Its fingerprint took each folder's size, and Windows gives a
+  folder's size as 0 at one time and 4096 at another with nothing in it changed. A folder counts by its time alone
+  now (`_client_stamps`).
+- **An install's tables were unpacked whole when it was opened** - 2.9 million keys into a dict for retail - and
+  its index files, 0.12 s each, by the first file that fell in each. `casctables` searches both where they lie; the
+  answers are wotlkconv's own, checked over every entry of both installs. wotlkconv stays an unchanged copy.
+- **Nothing opened the installs until the first click** once everything else came from the cache.
+  `open_installs` does it at start: retail's beside the catalogs, BfA's at the end of `load`.
+- **The body** (opening BfA, seven of its tables) is kept in `cache\bodies\`, by the app's version, the source's
+  build, race, sex and posture - and by the client for a posture whose model is the client's.
+- **The client's item ids** are kept in `cache\client-items-1.json`, by `_client_stamps`: reading them decrypts
+  every archive's tables, 2.4 s before the list could show.
+
+`catalog.py` and `models.py` import wotlkconv's readers at the top, not when they are first used: two threads
+importing one package at the same time could leave it unusable, and the source then failed to load. That runs
+before `app.main` opens the log, and wotlkconv's `log.py` asks `sys.stderr` about colours when it's imported:
+under the launcher's pythonw there is none, so 0.7.5's first build never opened. `app.py` gives it an empty one before
+it imports the server and says a failed import in a message box; the release check starts the app under pythonw.
 
 ## The x64 client
 

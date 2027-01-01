@@ -30,6 +30,14 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Callable
 
+# the install's readers, loaded here once: the start's threads and the page's first requests all want them, and
+# two threads loading one package at the same time can leave it unusable (a source then failed to load)
+import wotlkconv.casc.config
+import wotlkconv.db.db2
+import wotlkconv.db.dbd  # noqa: F401
+
+from . import casctables
+
 CATALOG_VERSION = 4
 
 # InventoryType values that show on a character or in its hands
@@ -158,12 +166,11 @@ class Source:
         with self._open_lock:                          # icon requests arrive in parallel: open once
             if self._casc is not None:
                 return self._casc
-            from wotlkconv.casc import CascStorage
             from wotlkconv.db.dbd import DbdIndex
             if not os.path.isfile(os.path.join(self.spec.path, ".build.info")):
                 raise SourceError(f"{self.spec.label}: {self.spec.path} is not a game install (no .build.info)")
             cdn = os.path.join(self.cache_dir, "cdn") if self.spec.cdn else None
-            casc = CascStorage.open(self.spec.path, product=self.spec.product, cdn_cache=cdn)
+            casc = casctables.open_storage(self.spec.path, product=self.spec.product, cdn_cache=cdn)
             self._defs = DbdIndex(self.dbd_dir)
             self._db2 = db2_ids(self.listfile, os.path.join(self.cache_dir, "db2-ids.json"))
             self._casc = casc

@@ -337,7 +337,8 @@ game folder. World of Warcraft is a trademark of Blizzard Entertainment.
 
 
 def check(dest: str) -> None:
-    """The folder's own Python imports the workbench and serves its page."""
+    """The folder's own Python imports the workbench, and the app starts and serves its page - under pythonw with
+    nothing to write to, as the launcher starts it (0.7.5's first build passed under python.exe and never opened)."""
     py = os.path.join(dest, "runtime", "python.exe")
     code = ("import PIL, retroport.workbench.app, retroport.workbench.direct, retroport.workbench.mountpack;"
             "print('imports ok')")
@@ -350,9 +351,10 @@ def check(dest: str) -> None:
     home = os.path.join(dest, "..", "check-home")
     shutil.rmtree(home, ignore_errors=True)
     env = dict(os.environ, USERPROFILE=os.path.abspath(home), HOME=os.path.abspath(home))
-    serve = ("import sys; from retroport.workbench import server as S; st = S.Settings(); "
-             f"S.serve(st, port={port}, open_browser=False)")
-    proc = subprocess.Popen([py, "-c", serve], cwd=dest, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    serve = ("import sys; quiet = sys.stderr is None; import retroport.workbench.app as A; "
+             f"A.open_window = lambda *a: None; A.SV.PORT = {port}; print('quiet', quiet); quiet and A.main()")
+    proc = subprocess.Popen([os.path.join(dest, "runtime", "pythonw.exe"), "-c", serve],
+                            cwd=os.path.join(dest, "app"), env=env)        # no std handles: sys.stderr is None there
     try:
         for _ in range(60):
             time.sleep(0.5)
@@ -367,7 +369,9 @@ def check(dest: str) -> None:
             except OSError:
                 if proc.poll() is not None:
                     break
-        raise SystemExit(f"the release's workbench did not answer:\n{proc.stdout.read().decode(errors='replace')}")
+        logs = [os.path.join(r, f) for r, _d, fs in os.walk(home) for f in fs if f == "workbench.log"]
+        said = "".join(open(p, encoding="utf-8", errors="replace").read() for p in logs) or "(it wrote no log)"
+        raise SystemExit(f"the release's app did not start and answer:\n{said}")
     finally:
         proc.kill()
         shutil.rmtree(home, ignore_errors=True)

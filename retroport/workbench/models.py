@@ -30,6 +30,10 @@ import struct
 import threading
 from collections import defaultdict
 
+import wotlkconv.m2.model
+import wotlkconv.m2.skel
+import wotlkconv.m2.skin  # noqa: F401  (all three: before the threads, as catalog.py's)
+
 INDEX_VERSION = 6
 TABLES = ("ItemDisplayInfo", "ModelFileData", "ComponentModelFileData", "TextureFileData",
           "ComponentTextureFileData", "ItemDisplayInfoMaterialRes", "ItemDisplayInfoModelMatRes",

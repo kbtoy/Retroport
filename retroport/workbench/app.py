@@ -19,6 +19,7 @@ Without Edge or Chrome the page opens in your default browser, and the same rule
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
@@ -30,7 +31,18 @@ import urllib.error
 import urllib.request
 
 from . import edition
-from . import server as SV
+
+if sys.stderr is None:                       # pythonw, as the launcher starts it: nothing to write to until main()
+    sys.stdout = sys.stderr = io.StringIO()  # opens the log, and imports may look at it (not NUL: Windows calls
+    #                                          that a terminal, and wotlkconv then colours its lines in the log)
+try:
+    from . import server as SV
+except Exception as _e:                      # no log and no window yet: without this it just doesn't open
+    if os.path.basename(sys.executable).lower() == "pythonw.exe":
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, f"The workbench could not start:\n\n{type(_e).__name__}: {_e}\n\n"
+                                               f"{traceback.format_exc()[-900:]}", edition.NAME, 0x10)
+    raise
 
 QUIET = 8            # seconds after a page says goodbye before the app ends (a reload says hello again)
 SILENT = 240         # seconds without a word from any page before the app ends anyway
